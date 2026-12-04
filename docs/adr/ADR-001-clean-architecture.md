@@ -22,9 +22,10 @@ The Stock & Sales Management System is an offline-first Arabic (RTL) Android app
 
 3. **Strict Layer Dependency & Pure-Dart Domain Rules**
    - `domain/` MUST remain **Pure Dart**: zero imports of `package:flutter/...`, `package:flutter_riverpod/...`, `package:go_router/...`, `package:sqflite...`, `dart:io`, or `dart:ui`, and zero imports from any `data/` or `presentation/` directory.
-   - `presentation/` MUST depend ONLY on `domain/` UseCases/entities/contracts (and UI/core presentation modules) — never directly on `data/` implementations, SQLite, or DAOs.
+   - `presentation/` MUST depend ONLY on `domain/` UseCases/entities/value objects/failures (and UI/core presentation modules) — never directly on `data/` implementations, `domain/repositories/`, SQLite, or DAOs.
+   - Repository-to-UseCase Riverpod provider wiring lives in composition-root modules (`lib/core/di/` or `lib/app/`), keeping `presentation/` isolated from `data/` and repository contracts.
    - `data/` implements `domain/` contracts and MUST NOT import `presentation/`.
-   - `core/` MUST NOT import `features/`, and `core/domain/` (or any `core/` file imported by `domain/`) MUST remain Pure Dart.
+   - `core/` MUST NOT import `features/` (except composition modules `core/di/` and `core/router/`), and `core/domain/` (or any `core/` file transitively imported by `domain/`) MUST remain Pure Dart.
    - An automated architecture check script (`tool/check_architecture.dart`) enforces these import rules in CI on every commit and pull request.
 
 ## Consequences
