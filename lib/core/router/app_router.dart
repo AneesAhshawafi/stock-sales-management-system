@@ -6,6 +6,12 @@ import 'package:stock_sales_management_system/core/presentation/shell/app_shell_
 import 'package:stock_sales_management_system/core/presentation/shell/shell_placeholder_screens.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_motion.dart';
 import 'package:stock_sales_management_system/core/router/app_routes.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/inventory_routes.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/inventory_screen.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_issue_screen.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_ledger_screen.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_opening_screen.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_receipt_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/products_units_routes.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/product_form_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
@@ -104,13 +110,8 @@ GoRouter createAppRouter({
               GoRoute(
                 path: AppRoutes.stock,
                 name: AppRoutes.stockName,
-                pageBuilder: (context, state) => const NoTransitionPage<void>(
-                  child: TabPlaceholderScreen(
-                    title: 'المخزون',
-                    icon: LucideIcons.boxes,
-                    description: 'ستعرض هذه الشاشة أرصدة المخزون وحركات التوريد والتصريف.',
-                  ),
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage<void>(child: InventoryScreen()),
               ),
             ],
           ),
@@ -202,6 +203,50 @@ GoRouter createAppRouter({
           key: state.pageKey,
           name: state.name,
           child: const UnitsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: InventoryRoutes.stockOpening,
+        name: InventoryRoutes.stockOpeningName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const StockOpeningScreen(),
+        ),
+      ),
+      GoRoute(
+        path: InventoryRoutes.stockReceipt,
+        name: InventoryRoutes.stockReceiptName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const StockReceiptScreen(),
+        ),
+      ),
+      GoRoute(
+        path: InventoryRoutes.stockIssue,
+        name: InventoryRoutes.stockIssueName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const StockIssueScreen(),
+        ),
+      ),
+      GoRoute(
+        path: InventoryRoutes.stockLedger,
+        name: InventoryRoutes.stockLedgerName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const StockLedgerScreen(),
         ),
       ),
       GoRoute(
