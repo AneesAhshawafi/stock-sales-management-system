@@ -130,13 +130,9 @@ void main() {
         await tester.tap(find.text('المنتجات'));
         await tester.pumpAndSettle();
 
-        expect(find.byIcon(LucideIcons.package), findsOneWidget);
-        expect(
-          find.text(
-            'ستُدار هنا البضائع القابلة للبيع والمستلزمات الاستهلاكية.',
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('المنتجات'), findsWidgets);
+        expect(find.text('إضافة منتج'), findsOneWidget);
+        expect(find.text('بضاعة قابلة للبيع'), findsOneWidget);
 
         await tester.tap(find.byIcon(LucideIcons.arrowRight));
         await tester.pumpAndSettle();
