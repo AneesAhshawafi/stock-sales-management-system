@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/reports_providers.dart';
@@ -120,6 +122,32 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
     state = await AsyncValue.guard(
       () => _loadReport(selectedDate: date, selectedType: type),
     );
+  }
+
+  Future<Uint8List> buildPreviewPdfBytes() async {
+    final current = state.value;
+    if (current == null || current.isExporting) {
+      throw StateError('Report is not loaded');
+    }
+
+    state = AsyncData<ReportsViewState>(current.copyWith(isExporting: true));
+    try {
+      final exportUseCase = await ref.read(
+        exportReportPdfUseCaseProvider.future,
+      );
+      return await exportUseCase(
+        date: current.selectedDate,
+        type: current.selectedType,
+        share: false,
+      );
+    } finally {
+      final latest = state.value;
+      if (latest != null) {
+        state = AsyncData<ReportsViewState>(
+          latest.copyWith(isExporting: false),
+        );
+      }
+    }
   }
 
   Future<void> exportPdf() async {

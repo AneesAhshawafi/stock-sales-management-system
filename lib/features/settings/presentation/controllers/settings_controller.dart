@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/settings_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
@@ -35,6 +36,24 @@ class SettingsController extends AsyncNotifier<SettingsViewState> {
       final useCase = await ref.read(createUserUseCaseProvider.future);
       await useCase(displayName);
       state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
+      return null;
+    } on AppFailure catch (failure) {
+      return failure.message;
+    } catch (_) {
+      return AppErrorMessages.unexpected;
+    }
+  }
+
+  Future<String?> renameUser({
+    required int userId,
+    required String displayName,
+  }) async {
+    try {
+      final useCase = await ref.read(renameUserUseCaseProvider.future);
+      await useCase(userId: userId, displayName: displayName);
+      state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
       return null;
     } on AppFailure catch (failure) {
       return failure.message;
@@ -48,6 +67,7 @@ class SettingsController extends AsyncNotifier<SettingsViewState> {
       final useCase = await ref.read(setActiveUserUseCaseProvider.future);
       await useCase(userId);
       state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
       return null;
     } on AppFailure catch (failure) {
       return failure.message;
@@ -64,6 +84,7 @@ class SettingsController extends AsyncNotifier<SettingsViewState> {
       final useCase = await ref.read(toggleUserActiveUseCaseProvider.future);
       await useCase(userId: userId, isActive: isActive);
       state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
       return null;
     } on AppFailure catch (failure) {
       return failure.message;
@@ -77,6 +98,7 @@ class SettingsController extends AsyncNotifier<SettingsViewState> {
       final useCase = await ref.read(deleteUserUseCaseProvider.future);
       await useCase(userId);
       state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
       return null;
     } on AppFailure catch (failure) {
       return failure.message;
@@ -92,6 +114,7 @@ class SettingsController extends AsyncNotifier<SettingsViewState> {
       );
       await useCase(required);
       state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
       return null;
     } on AppFailure catch (failure) {
       return failure.message;

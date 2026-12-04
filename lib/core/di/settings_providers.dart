@@ -7,6 +7,7 @@ import '../../features/settings/domain/usecases/create_user_usecase.dart';
 import '../../features/settings/domain/usecases/delete_user_usecase.dart';
 import '../../features/settings/domain/usecases/get_app_settings_usecase.dart';
 import '../../features/settings/domain/usecases/get_users_usecase.dart';
+import '../../features/settings/domain/usecases/rename_user_usecase.dart';
 import '../../features/settings/domain/usecases/set_active_user_usecase.dart';
 import '../../features/settings/domain/usecases/set_require_receipt_document_usecase.dart';
 import '../../features/settings/domain/usecases/toggle_user_active_usecase.dart';
@@ -40,6 +41,14 @@ final createUserUseCaseProvider = FutureProvider<CreateUserUseCase>((
 ) async {
   final repository = await ref.watch(settingsRepositoryProvider.future);
   return CreateUserUseCase(repository);
+}, retry: _noRetry);
+
+/// Provides [RenameUserUseCase].
+final renameUserUseCaseProvider = FutureProvider<RenameUserUseCase>((
+  ref,
+) async {
+  final repository = await ref.watch(settingsRepositoryProvider.future);
+  return RenameUserUseCase(repository);
 }, retry: _noRetry);
 
 /// Provides [SetActiveUserUseCase].

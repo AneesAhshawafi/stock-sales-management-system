@@ -24,6 +24,12 @@ class _FakeSettingsRepository implements SettingsRepository {
       throw UnimplementedError();
 
   @override
+  Future<LocalUser> renameUser({
+    required int userId,
+    required String displayName,
+  }) => throw UnimplementedError();
+
+  @override
   Future<void> deleteUser(int userId) => throw UnimplementedError();
 
   @override

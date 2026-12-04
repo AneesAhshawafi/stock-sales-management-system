@@ -60,6 +60,20 @@ class SettingsDao {
     );
   }
 
+  Future<int> updateUserDisplayName({
+    required int userId,
+    required String displayName,
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.update(
+      DbTables.users,
+      <String, Object?>{'display_name': displayName},
+      where: 'id = ?',
+      whereArgs: <Object?>[userId],
+    );
+  }
+
   Future<bool> hasLedgerReferences(int userId, {TransactionContext? tx}) async {
     final executor = await _appDatabase.executorFor(tx);
     final rows = await executor.rawQuery(

@@ -13,6 +13,12 @@ abstract interface class SettingsRepository {
   /// Creates a new active local user with [displayName].
   Future<LocalUser> createUser(String displayName);
 
+  /// Updates [LocalUser.displayName] for [userId].
+  Future<LocalUser> renameUser({
+    required int userId,
+    required String displayName,
+  });
+
   /// Updates [LocalUser.isActive] for [userId].
   Future<LocalUser> setUserActive({
     required int userId,

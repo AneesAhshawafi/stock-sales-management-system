@@ -16,6 +16,7 @@ import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
 import '../../domain/entities/report_type.dart';
 import '../providers/reports_controller.dart';
+import 'report_pdf_preview_screen.dart';
 
 /// Primary Reports tab (`/reports`): date picker, report type selector
 /// (`التقرير المالي اليومي` / `تقرير حركة المخزون اليومي`), preview, and PDF
@@ -37,6 +38,39 @@ class ReportsScreen extends ConsumerWidget {
     );
     if (picked == null) return;
     await ref.read(reportsControllerProvider.notifier).setDate(picked);
+  }
+
+  Future<void> _handlePreviewPdf(
+    BuildContext context,
+    WidgetRef ref,
+    ReportsViewState viewState,
+  ) async {
+    try {
+      final bytes = await ref
+          .read(reportsControllerProvider.notifier)
+          .buildPreviewPdfBytes();
+      if (!context.mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ReportPdfPreviewScreen(
+            title:
+                '${viewState.selectedType.arabicTitle} (${IsoDate.formatDate(viewState.selectedDate)})',
+            pdfBytes: bytes,
+            onShare: () => _handleExport(context, ref),
+          ),
+        ),
+      );
+    } on AppFailure catch (failure) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(failure.message)));
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(const SnackBar(content: Text('تعذر تجهيز معاينة PDF.')));
+    }
   }
 
   Future<void> _handleExport(BuildContext context, WidgetRef ref) async {
@@ -97,9 +131,7 @@ class ReportsScreen extends ConsumerWidget {
                 onTypeChanged: (type) => ref
                     .read(reportsControllerProvider.notifier)
                     .setReportType(type),
-                onViewReport: () => ref
-                    .read(reportsControllerProvider.notifier)
-                    .refreshReport(),
+                onViewReport: () => _handlePreviewPdf(context, ref, viewState),
                 onExportPdf: () => _handleExport(context, ref),
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -212,9 +244,10 @@ class _ReportControlsCard extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: PrimaryButton(
-                  label: 'عرض التقرير',
+                  label: 'معاينة PDF',
                   icon: LucideIcons.fileText,
-                  onPressed: onViewReport,
+                  isLoading: isExporting,
+                  onPressed: isExporting ? null : onViewReport,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),

@@ -41,6 +41,29 @@ class SettingsRepositoryImpl implements SettingsRepository {
   }
 
   @override
+  Future<LocalUser> renameUser({
+    required int userId,
+    required String displayName,
+  }) async {
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationFailure(message: 'أدخل اسم المستخدم.');
+    }
+    final updated = await _dao.updateUserDisplayName(
+      userId: userId,
+      displayName: trimmed,
+    );
+    if (updated == 0) {
+      throw const NotFoundFailure();
+    }
+    final row = await _dao.queryUserById(userId);
+    if (row == null) {
+      throw const NotFoundFailure();
+    }
+    return _mapUser(row);
+  }
+
+  @override
   Future<LocalUser> setUserActive({
     required int userId,
     required bool isActive,

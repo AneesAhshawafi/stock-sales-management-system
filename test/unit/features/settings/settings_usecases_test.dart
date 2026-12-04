@@ -40,6 +40,17 @@ class _InMemorySettingsRepository implements SettingsRepository {
   }
 
   @override
+  Future<LocalUser> renameUser({
+    required int userId,
+    required String displayName,
+  }) async {
+    final existing = users[userId]!;
+    final updated = existing.copyWith(displayName: displayName);
+    users[userId] = updated;
+    return updated;
+  }
+
+  @override
   Future<void> deleteUser(int userId) async {
     users.remove(userId);
   }

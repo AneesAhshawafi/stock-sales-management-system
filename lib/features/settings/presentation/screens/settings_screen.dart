@@ -77,6 +77,66 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _handleRenameUser(LocalUser user) async {
+    final controller = TextEditingController(text: user.displayName);
+    String? dialogError;
+    bool saving = false;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('تعديل اسم المستخدم'),
+          content: LabeledInputField(
+            label: 'اسم المستخدم',
+            hintText: 'أدخل الاسم الجديد',
+            controller: controller,
+            errorText: dialogError,
+            textInputAction: TextInputAction.done,
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      final error = await ref
+                          .read(settingsControllerProvider.notifier)
+                          .renameUser(
+                            userId: user.id,
+                            displayName: controller.text,
+                          );
+                      if (!dialogContext.mounted) return;
+                      if (error != null) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError = error;
+                        });
+                      } else {
+                        Navigator.of(dialogContext).pop(true);
+                      }
+                    },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (saved == true && mounted) {
+      _showFeedback('تم تحديث اسم المستخدم.');
+    }
+  }
+
   Future<void> _handleToggleRequireReceiptDocument(bool value) async {
     final error = await ref
         .read(settingsControllerProvider.notifier)
@@ -170,6 +230,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   user: user,
                   isCurrentActive: user.id == settings.activeUserId,
                   onSelectActive: () => _handleSetActiveUser(user.id),
+                  onRename: () => _handleRenameUser(user),
                   onToggleActive: () => _handleToggleUserActive(user),
                 ),
               ),
@@ -291,12 +352,14 @@ class _UserRow extends StatelessWidget {
     required this.user,
     required this.isCurrentActive,
     required this.onSelectActive,
+    required this.onRename,
     required this.onToggleActive,
   });
 
   final LocalUser user;
   final bool isCurrentActive;
   final VoidCallback onSelectActive;
+  final VoidCallback onRename;
   final VoidCallback onToggleActive;
 
   @override
@@ -360,6 +423,15 @@ class _UserRow extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'تعديل الاسم',
+            onPressed: onRename,
+            icon: const Icon(
+              LucideIcons.pencil,
+              size: 18,
+              color: AppColors.textSecondary,
             ),
           ),
           TextButton(
