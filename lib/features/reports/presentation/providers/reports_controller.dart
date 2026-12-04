@@ -53,6 +53,10 @@ final reportsControllerProvider =
 class ReportsController extends AsyncNotifier<ReportsViewState> {
   @override
   Future<ReportsViewState> build() async {
+    ref.watch(inventoryVersionProvider);
+    ref.watch(cashboxVersionProvider);
+    ref.watch(salesVersionProvider);
+    ref.watch(settingsVersionProvider);
     final now = ref.read(clockProvider).now();
     final initialDate = DateTime(now.year, now.month, now.day);
     return _loadReport(

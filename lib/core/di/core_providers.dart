@@ -53,3 +53,46 @@ final transactionRunnerProvider = FutureProvider<TransactionRunner>((
   final appDatabase = await ref.watch(appDatabaseProvider.future);
   return SqliteTransactionRunner(appDatabase);
 }, retry: _noRetry);
+
+/// Lightweight monotonic counter used to invalidate cross-feature read
+/// providers whenever a mutation commits without coupling feature modules.
+class DataVersionNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+/// Bumped whenever products or units are created, updated, or toggled.
+final catalogVersionProvider = NotifierProvider<DataVersionNotifier, int>(
+  DataVersionNotifier.new,
+);
+
+/// Bumped whenever stock movements are posted or reversed.
+final inventoryVersionProvider = NotifierProvider<DataVersionNotifier, int>(
+  DataVersionNotifier.new,
+);
+
+/// Bumped whenever cashbox transactions are posted or reversed.
+final cashboxVersionProvider = NotifierProvider<DataVersionNotifier, int>(
+  DataVersionNotifier.new,
+);
+
+/// Bumped whenever sales invoices are posted or reversed.
+final salesVersionProvider = NotifierProvider<DataVersionNotifier, int>(
+  DataVersionNotifier.new,
+);
+
+/// Bumped whenever local users or operational settings change.
+final settingsVersionProvider = NotifierProvider<DataVersionNotifier, int>(
+  DataVersionNotifier.new,
+);
+
+/// Bumps all domain data version tokens (e.g. after restoring a backup).
+void bumpAllDataVersions(Ref ref) {
+  ref.read(catalogVersionProvider.notifier).bump();
+  ref.read(inventoryVersionProvider.notifier).bump();
+  ref.read(cashboxVersionProvider.notifier).bump();
+  ref.read(salesVersionProvider.notifier).bump();
+  ref.read(settingsVersionProvider.notifier).bump();
+}

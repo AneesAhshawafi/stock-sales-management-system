@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stock_sales_management_system/core/di/cashbox_providers.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 
 import '../../domain/entities/cash_ledger_entry.dart';
@@ -84,6 +85,7 @@ final cashLedgerFilterProvider =
 
 /// Current cashbox balance derived from posted & reversed ledger entries.
 final cashBalanceProvider = FutureProvider<Money>((ref) async {
+  ref.watch(cashboxVersionProvider);
   final getBalance = await ref.watch(
     getCurrentCashBalanceUseCaseProvider.future,
   );
@@ -92,6 +94,7 @@ final cashBalanceProvider = FutureProvider<Money>((ref) async {
 
 /// Whether the single cashbox opening balance has been recorded.
 final hasCashOpeningBalanceProvider = FutureProvider<bool>((ref) async {
+  ref.watch(cashboxVersionProvider);
   final hasOpening = await ref.watch(
     hasCashOpeningBalanceUseCaseProvider.future,
   );
@@ -102,6 +105,7 @@ final hasCashOpeningBalanceProvider = FutureProvider<bool>((ref) async {
 class CashLedgerNotifier extends AsyncNotifier<List<CashLedgerEntry>> {
   @override
   Future<List<CashLedgerEntry>> build() async {
+    ref.watch(cashboxVersionProvider);
     final filter = ref.watch(cashLedgerFilterProvider);
     final getLedger = await ref.watch(getCashLedgerUseCaseProvider.future);
     return getLedger(type: filter.type, day: filter.day, limit: filter.limit);
@@ -132,6 +136,7 @@ final cashLedgerProvider =
 
 /// Invalidates all cashbox read providers after any cashbox write or reversal.
 void invalidateCashboxReadState(Ref ref) {
+  ref.read(cashboxVersionProvider.notifier).bump();
   ref.invalidate(cashBalanceProvider);
   ref.invalidate(hasCashOpeningBalanceProvider);
   ref.invalidate(cashLedgerProvider);
@@ -139,6 +144,7 @@ void invalidateCashboxReadState(Ref ref) {
 
 /// Invalidates all cashbox read providers from a UI [WidgetRef].
 void invalidateCashboxProviders(WidgetRef ref) {
+  ref.read(cashboxVersionProvider.notifier).bump();
   ref.invalidate(cashBalanceProvider);
   ref.invalidate(hasCashOpeningBalanceProvider);
   ref.invalidate(cashLedgerProvider);

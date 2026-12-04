@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 
 import '../../domain/entities/product.dart';
@@ -40,6 +41,7 @@ final productFilterProvider =
 class ProductsListNotifier extends AsyncNotifier<List<Product>> {
   @override
   Future<List<Product>> build() async {
+    ref.watch(catalogVersionProvider);
     final filter = ref.watch(productFilterProvider);
     final getProducts = await ref.watch(getProductsUseCaseProvider.future);
     return getProducts(filter);
@@ -53,6 +55,7 @@ class ProductsListNotifier extends AsyncNotifier<List<Product>> {
     final updated = await toggleUseCase(productId: product.id);
     ref.invalidateSelf();
     ref.invalidate(productDetailProvider(product.id));
+    ref.read(catalogVersionProvider.notifier).bump();
     return updated;
   }
 }

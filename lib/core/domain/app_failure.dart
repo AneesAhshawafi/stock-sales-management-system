@@ -8,6 +8,7 @@ enum OpeningBalanceTarget { product, cashbox }
 /// `docs/ui_ux_specification.md` §10 and ADRs.
 abstract final class AppErrorMessages {
   static const String emptyProductName = 'أدخل اسم المنتج.';
+  static const String duplicateProduct = 'يوجد منتج آخر بنفس الاسم.';
   static const String unitRequired = 'اختر وحدة القياس.';
   static const String duplicateUnit = 'وحدة القياس موجودة مسبقاً.';
   static const String quantityMustBePositive = 'أدخل كمية أكبر من صفر.';
@@ -75,6 +76,17 @@ final class EmptyProductNameFailure extends AppFailure {
     super.message = AppErrorMessages.emptyProductName,
     super.cause,
   }) : super(code: 'empty_product_name');
+}
+
+/// Product with the same normalized name already exists.
+final class DuplicateProductFailure extends AppFailure {
+  const DuplicateProductFailure({
+    this.productName,
+    super.message = AppErrorMessages.duplicateProduct,
+    super.cause,
+  }) : super(code: 'duplicate_product');
+
+  final String? productName;
 }
 
 /// Measurement unit was not selected (`اختر وحدة القياس.`).
