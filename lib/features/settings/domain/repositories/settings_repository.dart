@@ -1,0 +1,37 @@
+import 'package:stock_sales_management_system/core/domain/local_user.dart';
+
+import '../entities/app_settings_state.dart';
+
+/// Contract for local operator management and `app_settings` persistence.
+abstract interface class SettingsRepository {
+  /// Returns all local users ordered with active users first, then by ID.
+  Future<List<LocalUser>> getUsers();
+
+  /// Returns a single user by [userId], or `null` if not found.
+  Future<LocalUser?> getUserById(int userId);
+
+  /// Creates a new active local user with [displayName].
+  Future<LocalUser> createUser(String displayName);
+
+  /// Updates [LocalUser.isActive] for [userId].
+  Future<LocalUser> setUserActive({
+    required int userId,
+    required bool isActive,
+  });
+
+  /// Returns `true` if [userId] is referenced by any ledger table
+  /// (`sales`, `stock_movements`, or `cash_transactions`).
+  Future<bool> hasLedgerReferences(int userId);
+
+  /// Deletes [userId] when unreferenced and not active.
+  Future<void> deleteUser(int userId);
+
+  /// Reads the current [AppSettingsState] from `app_settings`.
+  Future<AppSettingsState> getAppSettings();
+
+  /// Sets `active_user_id` in `app_settings`.
+  Future<void> setActiveUserId(int userId);
+
+  /// Sets `require_receipt_document` in `app_settings`.
+  Future<void> setRequireReceiptDocument(bool required);
+}
