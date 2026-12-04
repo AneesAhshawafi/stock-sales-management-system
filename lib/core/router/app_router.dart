@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:stock_sales_management_system/core/presentation/shell/app_shell_scaffold.dart';
 import 'package:stock_sales_management_system/core/presentation/shell/shell_placeholder_screens.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_motion.dart';
@@ -24,6 +23,10 @@ import 'package:stock_sales_management_system/features/products_units/presentati
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/units_screen.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
+import 'package:stock_sales_management_system/features/sales/presentation/sales_routes.dart';
+import 'package:stock_sales_management_system/features/sales/presentation/screens/create_sale_screen.dart';
+import 'package:stock_sales_management_system/features/sales/presentation/screens/sale_details_screen.dart';
+import 'package:stock_sales_management_system/features/sales/presentation/screens/sales_list_screen.dart';
 import 'package:stock_sales_management_system/features/settings/presentation/screens/settings_screen.dart';
 
 /// Builds a calm RTL-aware transition page whose duration collapses to
@@ -102,14 +105,8 @@ GoRouter createAppRouter({
               GoRoute(
                 path: AppRoutes.sales,
                 name: AppRoutes.salesName,
-                pageBuilder: (context, state) => const NoTransitionPage<void>(
-                  child: TabPlaceholderScreen(
-                    title: 'المبيعات',
-                    icon: LucideIcons.shoppingCart,
-                    description:
-                        'ستعرض هذه الشاشة الفواتير وإنشاء مبيعات جديدة.',
-                  ),
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage<void>(child: SalesListScreen()),
               ),
             ],
           ),
@@ -279,6 +276,31 @@ GoRouter createAppRouter({
           name: state.name,
           child: const BankDepositScreen(),
         ),
+      ),
+      GoRoute(
+        path: SalesRoutes.newSale,
+        name: SalesRoutes.newSaleName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const CreateSaleScreen(),
+        ),
+      ),
+      GoRoute(
+        path: SalesRoutes.saleDetails,
+        name: SalesRoutes.saleDetailsName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) {
+          final parsedId = int.tryParse(state.pathParameters['id'] ?? '') ?? -1;
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: SaleDetailsScreen(saleId: parsedId),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.settings,
