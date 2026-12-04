@@ -6,6 +6,10 @@ import 'package:stock_sales_management_system/core/presentation/shell/app_shell_
 import 'package:stock_sales_management_system/core/presentation/shell/shell_placeholder_screens.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_motion.dart';
 import 'package:stock_sales_management_system/core/router/app_routes.dart';
+import 'package:stock_sales_management_system/features/products_units/presentation/products_units_routes.dart';
+import 'package:stock_sales_management_system/features/products_units/presentation/screens/product_form_screen.dart';
+import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
+import 'package:stock_sales_management_system/features/products_units/presentation/screens/units_screen.dart';
 
 /// Builds a calm RTL-aware transition page whose duration collapses to
 /// [Duration.zero] when [MediaQuery.disableAnimationsOf] is true.
@@ -161,13 +165,33 @@ GoRouter createAppRouter({
           context: context,
           key: state.pageKey,
           name: state.name,
-          child: const SecondaryPlaceholderScreen(
-            title: 'المنتجات',
-            icon: LucideIcons.package,
-            description:
-                'ستُدار هنا البضائع القابلة للبيع والمستلزمات الاستهلاكية.',
-          ),
+          child: const ProductsListScreen(),
         ),
+      ),
+      GoRoute(
+        path: ProductsUnitsRoutes.newProduct,
+        name: ProductsUnitsRoutes.newProductName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const ProductFormScreen(),
+        ),
+      ),
+      GoRoute(
+        path: ProductsUnitsRoutes.editProductPattern,
+        name: ProductsUnitsRoutes.editProductName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) {
+          final parsedId = int.tryParse(state.pathParameters['id'] ?? '') ?? -1;
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: ProductFormScreen(productId: parsedId),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.units,
@@ -177,11 +201,7 @@ GoRouter createAppRouter({
           context: context,
           key: state.pageKey,
           name: state.name,
-          child: const SecondaryPlaceholderScreen(
-            title: 'وحدات القياس',
-            icon: LucideIcons.ruler,
-            description: 'ستُدار هنا وحدات القياس المعتمدة للمنتجات.',
-          ),
+          child: const UnitsScreen(),
         ),
       ),
       GoRoute(
