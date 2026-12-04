@@ -5,7 +5,9 @@ import 'package:stock_sales_management_system/core/domain/scaled_quantity.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 
 import '../entities/product.dart';
+import '../entities/product_filter.dart';
 import '../entities/product_type.dart';
+import '../entities/unit_of_measure.dart';
 import '../repositories/products_repository.dart';
 import '../repositories/units_repository.dart';
 
@@ -37,8 +39,8 @@ class SaveProductUseCase {
     bool isActive = true,
     TransactionContext? tx,
   }) async {
-    final trimmedName = name.trim();
-    if (trimmedName.isEmpty) {
+    final cleanedName = UnitNameNormalizer.cleanDisplayName(name);
+    if (cleanedName.isEmpty) {
       throw const EmptyProductNameFailure();
     }
 
@@ -54,6 +56,18 @@ class SaveProductUseCase {
       }
     } else {
       existing = null;
+    }
+
+    final candidateKey = UnitNameNormalizer.comparisonKey(cleanedName);
+    final allProducts = await _productsRepository.getProducts(
+      const ProductFilter(),
+      tx: tx,
+    );
+    for (final other in allProducts) {
+      if (other.id != existing?.id &&
+          UnitNameNormalizer.comparisonKey(other.name) == candidateKey) {
+        throw DuplicateProductFailure(productName: cleanedName);
+      }
     }
 
     final unit = await _unitsRepository.getById(unitId, tx: tx);
@@ -94,7 +108,7 @@ class SaveProductUseCase {
     final now = _clock.now();
     if (existing == null) {
       return _productsRepository.create(
-        name: trimmedName,
+        name: cleanedName,
         productType: productType,
         unitId: unitId,
         sellingPrice: effectiveSellingPrice,
@@ -108,7 +122,7 @@ class SaveProductUseCase {
 
     return _productsRepository.update(
       id: existing.id,
-      name: trimmedName,
+      name: cleanedName,
       productType: productType,
       unitId: unitId,
       sellingPrice: effectiveSellingPrice,

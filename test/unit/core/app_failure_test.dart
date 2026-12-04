@@ -113,6 +113,7 @@ void main() {
         const DocumentStorageFailure(),
         const CorruptedBackupFailure(),
         const IncompatibleBackupVersionFailure(),
+        const DuplicateProductFailure(),
         const TransactionAbortedFailure(),
         const UnexpectedFailure(),
       ];
@@ -124,6 +125,7 @@ void main() {
 
         final resolvedCode = switch (failure) {
           EmptyProductNameFailure() => failure.code,
+          DuplicateProductFailure() => failure.code,
           UnitRequiredFailure() => failure.code,
           DuplicateUnitFailure() => failure.code,
           InvalidQuantityFailure() => failure.code,

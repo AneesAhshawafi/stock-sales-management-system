@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
@@ -139,6 +140,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       if (widget.productId != null) {
         ref.invalidate(productDetailProvider(widget.productId!));
       }
+      ref.read(catalogVersionProvider.notifier).bump();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 
 import '../../domain/entities/unit_of_measure.dart';
@@ -8,6 +9,7 @@ import 'products_providers.dart';
 class UnitsListNotifier extends AsyncNotifier<List<UnitOfMeasure>> {
   @override
   Future<List<UnitOfMeasure>> build() async {
+    ref.watch(catalogVersionProvider);
     final getUnits = await ref.watch(getUnitsUseCaseProvider.future);
     return getUnits();
   }
@@ -18,6 +20,7 @@ class UnitsListNotifier extends AsyncNotifier<List<UnitOfMeasure>> {
     final created = await createUnit(rawName);
     ref.invalidateSelf();
     ref.invalidate(activeUnitsProvider);
+    ref.read(catalogVersionProvider.notifier).bump();
     return created;
   }
 
@@ -28,6 +31,7 @@ class UnitsListNotifier extends AsyncNotifier<List<UnitOfMeasure>> {
     ref.invalidateSelf();
     ref.invalidate(activeUnitsProvider);
     ref.invalidate(productsListProvider);
+    ref.read(catalogVersionProvider.notifier).bump();
     return updated;
   }
 }
