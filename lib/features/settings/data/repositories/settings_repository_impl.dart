@@ -1,0 +1,145 @@
+import 'package:sqflite/sqflite.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/domain/app_failure.dart';
+import 'package:stock_sales_management_system/core/domain/iso_date.dart';
+import 'package:stock_sales_management_system/core/domain/local_user.dart';
+
+import '../../domain/entities/app_settings_state.dart';
+import '../../domain/repositories/settings_repository.dart';
+import '../datasources/settings_dao.dart';
+
+/// SQLite-backed implementation of [SettingsRepository].
+class SettingsRepositoryImpl implements SettingsRepository {
+  const SettingsRepositoryImpl({required this._dao});
+
+  final SettingsDao _dao;
+
+  @override
+  Future<List<LocalUser>> getUsers() async {
+    final rows = await _dao.queryUsers();
+    return rows.map(_mapUser).toList(growable: false);
+  }
+
+  @override
+  Future<LocalUser?> getUserById(int userId) async {
+    final row = await _dao.queryUserById(userId);
+    return row == null ? null : _mapUser(row);
+  }
+
+  @override
+  Future<LocalUser> createUser(String displayName) async {
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationFailure(message: 'أدخل اسم المستخدم.');
+    }
+    final id = await _dao.insertUser(trimmed);
+    final created = await _dao.queryUserById(id);
+    if (created == null) {
+      throw const UnexpectedFailure();
+    }
+    return _mapUser(created);
+  }
+
+  @override
+  Future<LocalUser> setUserActive({
+    required int userId,
+    required bool isActive,
+  }) async {
+    final updated = await _dao.updateUserActive(
+      userId: userId,
+      isActive: isActive,
+    );
+    if (updated == 0) {
+      throw const NotFoundFailure();
+    }
+    final row = await _dao.queryUserById(userId);
+    if (row == null) {
+      throw const NotFoundFailure();
+    }
+    return _mapUser(row);
+  }
+
+  @override
+  Future<bool> hasLedgerReferences(int userId) {
+    return _dao.hasLedgerReferences(userId);
+  }
+
+  @override
+  Future<void> deleteUser(int userId) async {
+    try {
+      final deleted = await _dao.deleteUser(userId);
+      if (deleted == 0) {
+        throw const NotFoundFailure();
+      }
+    } on DatabaseException catch (error) {
+      if (error.isForeignKeyConstraintError()) {
+        throw CannotDeleteReferencedRecordFailure(cause: error);
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<AppSettingsState> getAppSettings() async {
+    final map = await _dao.queryAllSettings();
+    final activeUserId =
+        int.tryParse(map[AppSettingKeys.activeUserId] ?? '') ??
+        LocalUser.defaultPrimaryUserId;
+    final requireReceiptDocument =
+        (map[AppSettingKeys.requireReceiptDocument] ?? 'false').toLowerCase() ==
+        'true';
+    final currency = map[AppSettingKeys.currency] ?? 'YER';
+    final schemaVersion =
+        int.tryParse(map[AppSettingKeys.schemaVersion] ?? '') ??
+        DatabaseSchemaV1.version;
+
+    DateTime? lastBackupAt;
+    final rawBackupAt = map[SettingsDao.lastBackupAtKey];
+    if (rawBackupAt != null && rawBackupAt.trim().isNotEmpty) {
+      try {
+        lastBackupAt = IsoDate.parseTimestamp(rawBackupAt);
+      } on FormatException {
+        lastBackupAt = null;
+      }
+    }
+
+    return AppSettingsState(
+      activeUserId: activeUserId,
+      requireReceiptDocument: requireReceiptDocument,
+      currency: currency,
+      schemaVersion: schemaVersion,
+      lastBackupAt: lastBackupAt,
+    );
+  }
+
+  @override
+  Future<void> setActiveUserId(int userId) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.activeUserId,
+      value: userId.toString(),
+    );
+  }
+
+  @override
+  Future<void> setRequireReceiptDocument(bool required) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.requireReceiptDocument,
+      value: required ? 'true' : 'false',
+    );
+  }
+
+  static LocalUser _mapUser(Map<String, Object?> row) {
+    return LocalUser(
+      id: row['id'] as int,
+      displayName: row['display_name'] as String,
+      isActive: (row['is_active'] as int? ?? 1) == 1,
+    );
+  }
+}
+
+extension on DatabaseException {
+  bool isForeignKeyConstraintError() {
+    final msg = toString().toLowerCase();
+    return msg.contains('foreign key constraint');
+  }
+}
