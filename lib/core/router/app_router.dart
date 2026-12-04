@@ -6,6 +6,11 @@ import 'package:stock_sales_management_system/core/presentation/shell/app_shell_
 import 'package:stock_sales_management_system/core/presentation/shell/shell_placeholder_screens.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_motion.dart';
 import 'package:stock_sales_management_system/core/router/app_routes.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/cashbox_routes.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/bank_deposit_screen.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_expense_screen.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_opening_screen.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cashbox_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/inventory_routes.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/inventory_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_issue_screen.dart';
@@ -120,13 +125,8 @@ GoRouter createAppRouter({
               GoRoute(
                 path: AppRoutes.cashbox,
                 name: AppRoutes.cashboxName,
-                pageBuilder: (context, state) => const NoTransitionPage<void>(
-                  child: TabPlaceholderScreen(
-                    title: 'الخزنة',
-                    icon: LucideIcons.wallet,
-                    description: 'ستعرض هذه الشاشة رصيد الخزنة والمصروفات والإيداعات البنكية.',
-                  ),
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage<void>(child: CashboxScreen()),
               ),
             ],
           ),
@@ -247,6 +247,39 @@ GoRouter createAppRouter({
           key: state.pageKey,
           name: state.name,
           child: const StockLedgerScreen(),
+        ),
+      ),
+      GoRoute(
+        path: CashboxRoutes.opening,
+        name: CashboxRoutes.openingName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const CashOpeningScreen(),
+        ),
+      ),
+      GoRoute(
+        path: CashboxRoutes.newExpense,
+        name: CashboxRoutes.newExpenseName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const CashExpenseScreen(),
+        ),
+      ),
+      GoRoute(
+        path: CashboxRoutes.newBankDeposit,
+        name: CashboxRoutes.newBankDepositName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const BankDepositScreen(),
         ),
       ),
       GoRoute(
