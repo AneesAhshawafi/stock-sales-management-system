@@ -6,6 +6,8 @@ import '../database/app_database.dart';
 import '../domain/clock.dart';
 import '../domain/transaction_runner.dart';
 
+Duration? _noRetry(int retryCount, Object error) => null;
+
 /// Provides the application's [Clock] abstraction for deterministic time reads.
 final clockProvider = Provider<Clock>((ref) => const SystemClock());
 
@@ -27,7 +29,7 @@ final databaseFactoryProvider = Provider<DatabaseFactory>(
 final appPathsProvider = FutureProvider<AppPaths>((ref) {
   final rootDirProvider = ref.watch(appRootDirectoryProvider);
   return AppPaths.resolve(directoryProvider: rootDirProvider);
-});
+}, retry: _noRetry);
 
 /// Provides the opened [AppDatabase] instance and closes it on container dispose.
 final appDatabaseProvider = FutureProvider<AppDatabase>((ref) async {
@@ -42,7 +44,7 @@ final appDatabaseProvider = FutureProvider<AppDatabase>((ref) async {
 
   await appDatabase.open();
   return appDatabase;
-});
+}, retry: _noRetry);
 
 /// Provides the [TransactionRunner] backed by [AppDatabase].
 final transactionRunnerProvider = FutureProvider<TransactionRunner>((
@@ -50,4 +52,4 @@ final transactionRunnerProvider = FutureProvider<TransactionRunner>((
 ) async {
   final appDatabase = await ref.watch(appDatabaseProvider.future);
   return SqliteTransactionRunner(appDatabase);
-});
+}, retry: _noRetry);

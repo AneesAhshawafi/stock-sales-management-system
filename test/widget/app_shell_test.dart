@@ -18,7 +18,8 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(const MainApp());
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
 
       final scaffoldContext = tester.element(find.byType(Scaffold).first);
       expect(Directionality.of(scaffoldContext), TextDirection.rtl);
@@ -40,7 +41,8 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(const MainApp());
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
 
       final scaffoldContext = tester.element(find.byType(Scaffold).first);
       final theme = Theme.of(scaffoldContext);
@@ -77,7 +79,8 @@ void main() {
       'renders all 5 bottom tabs with Lucide icons and switches tabs',
       (tester) async {
         await tester.pumpWidget(const MainApp());
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         final navBarFinder = find.byType(NavigationBar);
         expect(navBarFinder, findsOneWidget);
@@ -103,7 +106,8 @@ void main() {
           );
 
           await tester.tap(tabLabelFinder);
-          await tester.pumpAndSettle();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
 
           final navBarWidget = tester.widget<NavigationBar>(navBarFinder);
           expect(navBarWidget.selectedIndex, i);
@@ -116,10 +120,12 @@ void main() {
       'navigates to /more and /products and supports RTL back navigation',
       (tester) async {
         await tester.pumpWidget(const MainApp());
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         await tester.tap(find.byTooltip('المزيد').first);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text('المزيد'), findsOneWidget);
         expect(find.text('المنتجات'), findsOneWidget);
@@ -128,14 +134,16 @@ void main() {
         expect(find.text('النسخ الاحتياطي والاستعادة'), findsOneWidget);
 
         await tester.tap(find.text('المنتجات'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text('المنتجات'), findsWidgets);
         expect(find.text('إضافة منتج'), findsOneWidget);
         expect(find.text('بضاعة قابلة للبيع'), findsOneWidget);
 
         await tester.tap(find.byIcon(LucideIcons.arrowRight));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text('المزيد'), findsOneWidget);
       },

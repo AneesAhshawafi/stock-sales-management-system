@@ -12,6 +12,7 @@ import 'package:stock_sales_management_system/features/cashbox/presentation/scre
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_expense_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_opening_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cashbox_screen.dart';
+import 'package:stock_sales_management_system/features/home/presentation/screens/home_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/inventory_routes.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/inventory_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_issue_screen.dart';
@@ -22,6 +23,7 @@ import 'package:stock_sales_management_system/features/products_units/presentati
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/product_form_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/units_screen.dart';
+import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
 import 'package:stock_sales_management_system/features/settings/presentation/screens/settings_screen.dart';
 
 /// Builds a calm RTL-aware transition page whose duration collapses to
@@ -90,9 +92,8 @@ GoRouter createAppRouter({
               GoRoute(
                 path: AppRoutes.home,
                 name: AppRoutes.homeName,
-                pageBuilder: (context, state) => const NoTransitionPage<void>(
-                  child: HomePlaceholderScreen(),
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage<void>(child: HomeScreen()),
               ),
             ],
           ),
@@ -137,13 +138,8 @@ GoRouter createAppRouter({
               GoRoute(
                 path: AppRoutes.reports,
                 name: AppRoutes.reportsName,
-                pageBuilder: (context, state) => const NoTransitionPage<void>(
-                  child: TabPlaceholderScreen(
-                    title: 'التقارير',
-                    icon: LucideIcons.chartColumn,
-                    description: 'ستعرض هذه الشاشة التقارير المالية وتقارير حركة المخزون وتصدير PDF.',
-                  ),
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage<void>(child: ReportsScreen()),
               ),
             ],
           ),

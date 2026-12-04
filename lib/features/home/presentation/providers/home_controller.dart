@@ -3,9 +3,12 @@ import 'package:stock_sales_management_system/core/di/home_providers.dart';
 
 import '../../domain/entities/home_dashboard_summary.dart';
 
+Duration? _noRetry(int retryCount, Object error) => null;
+
 final homeControllerProvider =
     AsyncNotifierProvider<HomeController, HomeDashboardSummary>(
       HomeController.new,
+      retry: _noRetry,
     );
 
 class HomeController extends AsyncNotifier<HomeDashboardSummary> {

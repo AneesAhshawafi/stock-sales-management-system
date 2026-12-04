@@ -32,6 +32,8 @@ final documentImageProcessorProvider = Provider<DocumentImageProcessor>(
 
 /// Provides the [DocumentMediaPicker] wrapping `image_picker`.
 ///
+Duration? _noRetry(int retryCount, Object error) => null;
+
 /// Override in widget tests to inject synthetic image bytes cleanly.
 final documentMediaPickerProvider = Provider<DocumentMediaPicker>(
   (ref) => ImagePickerDocumentMediaPicker(),
@@ -49,13 +51,13 @@ final documentStorageProvider = FutureProvider<DocumentStorageContract>((
     tempDirectoryProvider: tempDirProvider,
     clock: clock,
   );
-});
+}, retry: _noRetry);
 
 /// Provides [DocumentsDao] backed by [AppDatabase].
 final documentsDaoProvider = FutureProvider<DocumentsDao>((ref) async {
   final appDb = await ref.watch(appDatabaseProvider.future);
   return DocumentsDao(appDb);
-});
+}, retry: _noRetry);
 
 /// Provides [DocumentsRepository] enforcing single-attachment DB + disk rules.
 final documentsRepositoryProvider = FutureProvider<DocumentsRepository>((
@@ -71,7 +73,7 @@ final documentsRepositoryProvider = FutureProvider<DocumentsRepository>((
     transactionRunner: txRunner,
     clock: clock,
   );
-});
+}, retry: _noRetry);
 
 /// Provides [ProcessDocumentImageUseCase].
 final processDocumentImageUseCaseProvider =
@@ -86,39 +88,39 @@ final stageTemporaryDocumentUseCaseProvider =
     FutureProvider<StageTemporaryDocumentUseCase>((ref) async {
       final storage = await ref.watch(documentStorageProvider.future);
       return StageTemporaryDocumentUseCase(storage);
-    });
+    }, retry: _noRetry);
 
 /// Provides [DiscardTempDocumentUseCase].
 final discardTempDocumentUseCaseProvider =
     FutureProvider<DiscardTempDocumentUseCase>((ref) async {
       final storage = await ref.watch(documentStorageProvider.future);
       return DiscardTempDocumentUseCase(storage);
-    });
+    }, retry: _noRetry);
 
 /// Provides [CommitPendingDocumentUseCase].
 final commitPendingDocumentUseCaseProvider =
     FutureProvider<CommitPendingDocumentUseCase>((ref) async {
       final repo = await ref.watch(documentsRepositoryProvider.future);
       return CommitPendingDocumentUseCase(repo);
-    });
+    }, retry: _noRetry);
 
 /// Provides [GetSourceDocumentUseCase].
 final getSourceDocumentUseCaseProvider =
     FutureProvider<GetSourceDocumentUseCase>((ref) async {
       final repo = await ref.watch(documentsRepositoryProvider.future);
       return GetSourceDocumentUseCase(repo);
-    });
+    }, retry: _noRetry);
 
 /// Provides [ReadDocumentBytesUseCase].
 final readDocumentBytesUseCaseProvider =
     FutureProvider<ReadDocumentBytesUseCase>((ref) async {
       final storage = await ref.watch(documentStorageProvider.future);
       return ReadDocumentBytesUseCase(storage);
-    });
+    }, retry: _noRetry);
 
 /// Provides [ResolveDocumentPathUseCase].
 final resolveDocumentPathUseCaseProvider =
     FutureProvider<ResolveDocumentPathUseCase>((ref) async {
       final storage = await ref.watch(documentStorageProvider.future);
       return ResolveDocumentPathUseCase(storage);
-    });
+    }, retry: _noRetry);
