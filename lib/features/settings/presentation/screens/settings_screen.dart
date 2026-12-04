@@ -78,60 +78,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _handleRenameUser(LocalUser user) async {
-    final controller = TextEditingController(text: user.displayName);
-    String? dialogError;
-    bool saving = false;
-
     final saved = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('تعديل اسم المستخدم'),
-          content: LabeledInputField(
-            label: 'اسم المستخدم',
-            hintText: 'أدخل الاسم الجديد',
-            controller: controller,
-            errorText: dialogError,
-            textInputAction: TextInputAction.done,
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving
-                  ? null
-                  : () => Navigator.of(dialogContext).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            TextButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      setDialogState(() {
-                        saving = true;
-                        dialogError = null;
-                      });
-                      final error = await ref
-                          .read(settingsControllerProvider.notifier)
-                          .renameUser(
-                            userId: user.id,
-                            displayName: controller.text,
-                          );
-                      if (!dialogContext.mounted) return;
-                      if (error != null) {
-                        setDialogState(() {
-                          saving = false;
-                          dialogError = error;
-                        });
-                      } else {
-                        Navigator.of(dialogContext).pop(true);
-                      }
-                    },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
+      builder: (_) => _RenameUserDialog(
+        initialName: user.displayName,
+        onSave: (newName) => ref
+            .read(settingsControllerProvider.notifier)
+            .renameUser(userId: user.id, displayName: newName),
       ),
     );
-    controller.dispose();
     if (saved == true && mounted) {
       _showFeedback('تم تحديث اسم المستخدم.');
     }
@@ -328,10 +283,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               Text('معلومات النظام', style: AppTypography.titleMedium),
               const SizedBox(height: AppSpacing.md),
-              _InfoRow(
-                label: 'العملة المعتمدة',
-                value: '${settings.currency} (ريال يمني)',
-              ),
+              _InfoRow(label: 'العملة المعتمدة', value: 'ريال يمني (ر.ي)'),
               const Divider(height: AppSpacing.lg),
               _InfoRow(
                 label: 'إصدار قاعدة البيانات',
@@ -462,6 +414,77 @@ class _InfoRow extends StatelessWidget {
           ),
         ),
         Text(value, style: AppTypography.numericBody),
+      ],
+    );
+  }
+}
+
+class _RenameUserDialog extends StatefulWidget {
+  const _RenameUserDialog({required this.initialName, required this.onSave});
+
+  final String initialName;
+  final Future<String?> Function(String newName) onSave;
+
+  @override
+  State<_RenameUserDialog> createState() => _RenameUserDialogState();
+}
+
+class _RenameUserDialogState extends State<_RenameUserDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final error = await widget.onSave(_controller.text);
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _saving = false;
+        _error = error;
+      });
+    } else {
+      Navigator.of(context).pop(true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('تعديل اسم المستخدم'),
+      content: LabeledInputField(
+        label: 'اسم المستخدم',
+        hintText: 'أدخل الاسم الجديد',
+        controller: _controller,
+        errorText: _error,
+        textInputAction: TextInputAction.done,
+        onFieldSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('إلغاء'),
+        ),
+        TextButton(
+          onPressed: _saving ? null : _submit,
+          child: const Text('حفظ'),
+        ),
       ],
     );
   }

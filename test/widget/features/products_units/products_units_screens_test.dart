@@ -511,7 +511,7 @@ void main() {
         expect(find.text('أكياس تغليف'), findsOneWidget);
         // Active-only is on by default so disabled product is hidden.
         expect(find.text('منتج قديم معطل'), findsNothing);
-        expect(find.textContaining('1,500 YER'), findsOneWidget);
+        expect(find.textContaining('1,500 ر.ي'), findsOneWidget);
         expect(find.textContaining('5 كيلو'), findsOneWidget);
 
         // Filter chips: consumable only.

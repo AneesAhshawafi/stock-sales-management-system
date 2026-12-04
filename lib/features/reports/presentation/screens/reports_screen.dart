@@ -294,7 +294,7 @@ class _FinancialReportPreview extends StatelessWidget {
                     style: AppTypography.titleMedium,
                   ),
                   Text(
-                    'ر.ي (${data.currency})',
+                    'العملة: ر.ي',
                     style: AppTypography.labelMedium.copyWith(
                       color: AppColors.primary,
                     ),
@@ -358,8 +358,15 @@ class _FinancialEntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIncoming = entry.direction == CashDirection.inDirection;
+    final typeLabel = entry.transactionType == CashTransactionType.sale
+        ? 'مبيعات (${entry.operatorName})'
+        : entry.transactionType.arabicLabel;
     final badge = switch (entry.transactionType) {
-      CashTransactionType.sale => const SemanticBadge.sale(),
+      CashTransactionType.sale => SemanticBadge(
+        label: typeLabel,
+        icon: LucideIcons.shoppingCart,
+        tone: SemanticTone.info,
+      ),
       _ =>
         isIncoming
             ? const SemanticBadge.cashIn()
@@ -412,35 +419,6 @@ class _FinancialEntryCard extends StatelessWidget {
               ],
             ],
           ),
-          if (entry.saleLines.isNotEmpty) ...<Widget>[
-            const Divider(height: AppSpacing.lg),
-            Text(
-              'تفاصيل الفاتورة ${entry.invoiceNumber ?? ''}',
-              style: AppTypography.labelMedium,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            for (final line in entry.saleLines)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        '${line.productName} (${line.quantity.toDisplayString()} ${line.unitName})',
-                        style: AppTypography.bodySmall,
-                      ),
-                    ),
-                    Text(
-                      line.lineTotal.format(),
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
         ],
       ),
     );
@@ -543,6 +521,16 @@ class _InventoryEntryCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           Row(
             children: <Widget>[
+              if (entry.movementId != null) ...<Widget>[
+                Text(
+                  'حركة #${entry.movementId}',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+              ],
               Text(
                 'المصدر: ${entry.sourceLabel}',
                 style: AppTypography.bodySmall,

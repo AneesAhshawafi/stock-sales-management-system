@@ -373,8 +373,7 @@ class _ProductCard extends StatelessWidget {
                   product.sellingPrice != null)
                 _MetaItem(
                   icon: LucideIcons.tag,
-                  text:
-                      'سعر البيع: ${product.sellingPrice!.formatNumber()} YER (${product.sellingPrice!.format()})',
+                  text: 'سعر البيع: ${product.sellingPrice!.format()}',
                   color: AppColors.primary,
                   isNumeric: true,
                 ),

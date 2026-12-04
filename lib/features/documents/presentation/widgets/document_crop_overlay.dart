@@ -32,7 +32,11 @@ class _DocumentCornerCropperState extends State<DocumentCornerCropper> {
 
   Size? _imageSize;
   int? _activeCornerIndex;
+  int? _activeEdgeIndex;
   Offset? _activeDragDisplayPos;
+  Offset? _activeEdgeDragStartA;
+  Offset? _activeEdgeDragStartB;
+  Offset _activeEdgeCumulativeDelta = Offset.zero;
   int _decodeGeneration = 0;
 
   @override
@@ -115,6 +119,20 @@ class _DocumentCornerCropperState extends State<DocumentCornerCropper> {
           Key('crop_handle_bottom_left'),
         ];
 
+        const edgeKeys = <Key>[
+          Key('crop_edge_top'),
+          Key('crop_edge_right'),
+          Key('crop_edge_bottom'),
+          Key('crop_edge_left'),
+        ];
+
+        final displayEdgeMidpoints = <Offset>[
+          Offset.lerp(displayCorners[0], displayCorners[1], 0.5)!,
+          Offset.lerp(displayCorners[1], displayCorners[2], 0.5)!,
+          Offset.lerp(displayCorners[2], displayCorners[3], 0.5)!,
+          Offset.lerp(displayCorners[3], displayCorners[0], 0.5)!,
+        ];
+
         return Stack(
           children: [
             Positioned.fromRect(
@@ -148,10 +166,50 @@ class _DocumentCornerCropperState extends State<DocumentCornerCropper> {
                     displayCorners: displayCorners,
                     imageRect: imageRect,
                     activeCornerIndex: _activeCornerIndex,
+                    activeEdgeIndex: _activeEdgeIndex,
                   ),
                 ),
               ),
             ),
+            for (var edge = 0; edge < 4; edge++)
+              Positioned(
+                left: displayEdgeMidpoints[edge].dx - _handleHitSize / 2,
+                top: displayEdgeMidpoints[edge].dy - _handleHitSize / 2,
+                width: _handleHitSize,
+                height: _handleHitSize,
+                child: GestureDetector(
+                  key: edgeKeys[edge],
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) {
+                    final idxA = edge;
+                    final idxB = (edge + 1) % 4;
+                    setState(() {
+                      _activeEdgeIndex = edge;
+                      _activeEdgeDragStartA = displayCorners[idxA];
+                      _activeEdgeDragStartB = displayCorners[idxB];
+                      _activeEdgeCumulativeDelta = Offset.zero;
+                    });
+                  },
+                  onPanUpdate: (details) =>
+                      _handleEdgeDrag(edge, details.delta, imageRect, turns),
+                  onPanEnd: (_) {
+                    setState(() {
+                      _activeEdgeIndex = null;
+                      _activeEdgeDragStartA = null;
+                      _activeEdgeDragStartB = null;
+                      _activeEdgeCumulativeDelta = Offset.zero;
+                    });
+                  },
+                  onPanCancel: () {
+                    setState(() {
+                      _activeEdgeIndex = null;
+                      _activeEdgeDragStartA = null;
+                      _activeEdgeDragStartB = null;
+                      _activeEdgeCumulativeDelta = Offset.zero;
+                    });
+                  },
+                ),
+              ),
             for (var i = 0; i < 4; i++)
               Positioned(
                 left: displayCorners[i].dx - _handleHitSize / 2,
@@ -213,6 +271,40 @@ class _DocumentCornerCropperState extends State<DocumentCornerCropper> {
       1 => current.copyWith(topRight: nextOriginal),
       2 => current.copyWith(bottomRight: nextOriginal),
       _ => current.copyWith(bottomLeft: nextOriginal),
+    };
+
+    if (candidate.isValid) {
+      widget.onCornersChanged(candidate);
+    }
+  }
+
+  void _handleEdgeDrag(int edgeIndex, Offset delta, Rect imageRect, int turns) {
+    final startA = _activeEdgeDragStartA;
+    final startB = _activeEdgeDragStartB;
+    if (startA == null || startB == null) return;
+
+    _activeEdgeCumulativeDelta += delta;
+    final rawA = startA + _activeEdgeCumulativeDelta;
+    final rawB = startB + _activeEdgeCumulativeDelta;
+
+    final clampedA = Offset(
+      rawA.dx.clamp(imageRect.left, imageRect.right),
+      rawA.dy.clamp(imageRect.top, imageRect.bottom),
+    );
+    final clampedB = Offset(
+      rawB.dx.clamp(imageRect.left, imageRect.right),
+      rawB.dy.clamp(imageRect.top, imageRect.bottom),
+    );
+
+    final origA = _toOriginalPoint(clampedA, imageRect, turns);
+    final origB = _toOriginalPoint(clampedB, imageRect, turns);
+
+    final current = widget.editParams.corners;
+    final candidate = switch (edgeIndex) {
+      0 => current.copyWith(topLeft: origA, topRight: origB),
+      1 => current.copyWith(topRight: origA, bottomRight: origB),
+      2 => current.copyWith(bottomRight: origA, bottomLeft: origB),
+      _ => current.copyWith(bottomLeft: origA, topLeft: origB),
     };
 
     if (candidate.isValid) {
@@ -324,11 +416,13 @@ class DocumentCropOverlayPainter extends CustomPainter {
     required this.displayCorners,
     required this.imageRect,
     this.activeCornerIndex,
+    this.activeEdgeIndex,
   });
 
   final List<Offset> displayCorners;
   final Rect imageRect;
   final int? activeCornerIndex;
+  final int? activeEdgeIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -371,10 +465,35 @@ class DocumentCropOverlayPainter extends CustomPainter {
     canvas.drawPath(
       quadPath,
       Paint()
-        ..color = activeCornerIndex != null ? AppColors.primary : Colors.white
+        ..color = (activeCornerIndex != null || activeEdgeIndex != null)
+            ? AppColors.primary
+            : Colors.white
         ..strokeWidth = 2.0
         ..style = PaintingStyle.stroke,
     );
+
+    // WhatsApp-style edge midpoint pill handles.
+    for (var edge = 0; edge < 4; edge++) {
+      final a = displayCorners[edge];
+      final b = displayCorners[(edge + 1) % 4];
+      final mid = Offset.lerp(a, b, 0.5)!;
+      final dir = b - a;
+      final length = dir.distance;
+      if (length < 28) continue;
+      final unit = dir / length;
+      const halfBar = 12.0;
+      final p1 = mid - unit * halfBar;
+      final p2 = mid + unit * halfBar;
+      final isEdgeActive = edge == activeEdgeIndex;
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..color = isEdgeActive ? AppColors.secondary : Colors.white
+          ..strokeWidth = isEdgeActive ? 5.0 : 4.0
+          ..strokeCap = StrokeCap.round,
+      );
+    }
 
     // Draggable circular handles.
     for (var i = 0; i < 4; i++) {
@@ -403,6 +522,7 @@ class DocumentCropOverlayPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant DocumentCropOverlayPainter oldDelegate) {
     if (oldDelegate.activeCornerIndex != activeCornerIndex ||
+        oldDelegate.activeEdgeIndex != activeEdgeIndex ||
         oldDelegate.imageRect != imageRect ||
         oldDelegate.displayCorners.length != displayCorners.length) {
       return true;

@@ -116,7 +116,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(LocalUser.defaultPrimaryDisplayName), findsOneWidget);
-      expect(find.text('YER (ريال يمني)'), findsOneWidget);
+      expect(find.text('ريال يمني (ر.ي)'), findsOneWidget);
       expect(find.text('v1'), findsOneWidget);
 
       // Trying to disable the currently active user shows an Arabic error.
@@ -129,6 +129,20 @@ void main() {
       await tester.tap(find.text('إضافة مستخدم'));
       await tester.pumpAndSettle();
       expect(find.text('أمين المخزن'), findsOneWidget);
+
+      // Rename the newly added user cleanly without controller disposal errors.
+      await tester.tap(find.byTooltip('تعديل الاسم').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        'محاسب المبيعات',
+      );
+      await tester.tap(find.text('حفظ'));
+      await tester.pumpAndSettle();
+      expect(find.text('محاسب المبيعات'), findsOneWidget);
 
       // Toggle require_receipt_document switch.
       final switchFinder = find.byType(Switch);

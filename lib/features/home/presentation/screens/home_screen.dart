@@ -218,7 +218,7 @@ class _QuickShortcutsGrid extends StatelessWidget {
         icon: LucideIcons.arrowUpRight,
         color: AppColors.outgoing,
         surfaceColor: AppColors.errorSurface,
-        onTap: () => context.push('/cashbox/expense'),
+        onTap: () => context.push('/cashbox/expense/new'),
       ),
       _QuickShortcutItem(
         label: 'تقرير اليوم',

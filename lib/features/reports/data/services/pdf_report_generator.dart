@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_direction.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/movement_direction.dart';
 
 import '../../domain/entities/daily_financial_report.dart';
@@ -106,17 +107,15 @@ class PdfReportGenerator {
                 _buildHeader(
                   title: ReportType.dailyFinancial.arabicTitle,
                   date: report.date,
-                  subtitle: 'العملة: ر.ي (${report.currency})',
+                  subtitle: 'العملة: ر.ي',
                 ),
                 pw.SizedBox(height: 12),
                 _buildFinancialSummaryRow(report),
                 pw.SizedBox(height: 14),
                 if (report.entries.isEmpty)
                   _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذا اليوم.')
-                else ...<pw.Widget>[
+                else
                   _buildFinancialTable(report),
-                  ..._buildSaleDetailsSection(report),
-                ],
                 if (attachments.isNotEmpty) ...<pw.Widget>[
                   pw.SizedBox(height: 18),
                   _buildAttachmentsAppendix(attachments),
@@ -313,19 +312,18 @@ class PdfReportGenerator {
           ),
         ),
         children: <pw.Widget>[
-          _headerCell('الوقت'),
+          _headerCell('المبلغ'),
           _headerCell('النوع'),
           _headerCell('الوصف'),
-          _headerCell('المبلغ'),
-          _headerCell('قبل'),
-          _headerCell('بعد'),
-          _headerCell('المستخدم'),
         ],
       ),
     ];
 
     for (final entry in report.entries) {
       final isIncoming = entry.direction == CashDirection.inDirection;
+      final typeLabel = entry.transactionType == CashTransactionType.sale
+          ? 'مبيعات (${entry.operatorName})'
+          : entry.transactionType.arabicLabel;
       rows.add(
         pw.TableRow(
           decoration: pw.BoxDecoration(
@@ -334,17 +332,13 @@ class PdfReportGenerator {
             ),
           ),
           children: <pw.Widget>[
-            _dataCell(IsoDate.formatTimeHm(entry.occurredAt)),
-            _dataCell(entry.transactionType.arabicLabel),
-            _dataCell(entry.description),
             _dataCell(
               '${isIncoming ? '+' : '-'}${entry.amount.format()}',
               color: isIncoming ? _incomingColor : _outgoingColor,
               bold: true,
             ),
-            _dataCell(entry.balanceBefore.format()),
-            _dataCell(entry.balanceAfter.format(), bold: true),
-            _dataCell(entry.operatorName),
+            _dataCell(typeLabel),
+            _dataCell(entry.description),
           ],
         ),
       );
@@ -353,98 +347,12 @@ class PdfReportGenerator {
     return pw.Table(
       border: pw.TableBorder.all(color: _borderColor, width: 0.75),
       columnWidths: const <int, pw.TableColumnWidth>{
-        0: pw.FlexColumnWidth(1.0),
-        1: pw.FlexColumnWidth(1.3),
-        2: pw.FlexColumnWidth(2.2),
-        3: pw.FlexColumnWidth(1.5),
-        4: pw.FlexColumnWidth(1.4),
-        5: pw.FlexColumnWidth(1.4),
-        6: pw.FlexColumnWidth(1.3),
+        0: pw.FlexColumnWidth(1.5),
+        1: pw.FlexColumnWidth(1.8),
+        2: pw.FlexColumnWidth(2.7),
       },
       children: rows,
     );
-  }
-
-  List<pw.Widget> _buildSaleDetailsSection(DailyFinancialReport report) {
-    final salesWithLines = report.entries
-        .where((e) => e.saleLines.isNotEmpty)
-        .toList();
-    if (salesWithLines.isEmpty) {
-      return const <pw.Widget>[];
-    }
-
-    final widgets = <pw.Widget>[
-      pw.SizedBox(height: 14),
-      pw.Text(
-        'تفاصيل فواتير المبيعات',
-        style: pw.TextStyle(
-          fontSize: 12,
-          fontWeight: pw.FontWeight.bold,
-          color: _textPrimary,
-        ),
-      ),
-      pw.SizedBox(height: 6),
-    ];
-
-    for (final sale in salesWithLines) {
-      widgets.add(
-        pw.Container(
-          margin: const pw.EdgeInsets.only(bottom: 8),
-          padding: const pw.EdgeInsets.all(8),
-          decoration: pw.BoxDecoration(
-            color: PdfColors.white,
-            border: pw.Border.all(color: _borderColor, width: 0.75),
-            borderRadius: pw.BorderRadius.circular(4),
-          ),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: <pw.Widget>[
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: <pw.Widget>[
-                  pw.Text(
-                    'فاتورة: ${sale.invoiceNumber ?? '-'} (${IsoDate.formatTimeHm(sale.occurredAt)})',
-                    style: pw.TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: pw.FontWeight.bold,
-                      color: _textPrimary,
-                    ),
-                  ),
-                  pw.Text(
-                    'الإجمالي: ${sale.amount.format()}',
-                    style: pw.TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: pw.FontWeight.bold,
-                      color: _primaryColor,
-                    ),
-                  ),
-                ],
-              ),
-              pw.SizedBox(height: 4),
-              for (final line in sale.saleLines)
-                pw.Padding(
-                  padding: const pw.EdgeInsets.symmetric(vertical: 1.5),
-                  child: pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: <pw.Widget>[
-                      pw.Text(
-                        '• ${line.productName} (${line.quantity.toDisplayString()} ${line.unitName} × ${line.unitPrice.format()})',
-                        style: pw.TextStyle(fontSize: 8.5, color: _textPrimary),
-                      ),
-                      pw.Text(
-                        line.lineTotal.format(),
-                        style: pw.TextStyle(fontSize: 8.5, color: _textPrimary),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return widgets;
   }
 
   pw.Widget _buildInventoryTable(DailyInventoryReport report) {
@@ -456,18 +364,21 @@ class PdfReportGenerator {
           ),
         ),
         children: <pw.Widget>[
+          _headerCell('رقم الحركة'),
           _headerCell('المنتج'),
+          _headerCell('الكمية'),
           _headerCell('الوحدة'),
           _headerCell('الاتجاه'),
-          _headerCell('الكمية'),
           _headerCell('الوصف'),
-          _headerCell('المصدر'),
         ],
       ),
     ];
 
     for (final entry in report.entries) {
       final isIncoming = entry.direction == MovementDirection.inDirection;
+      final movementNumber = entry.movementId != null
+          ? '#${entry.movementId}'
+          : 'مجمع';
       rows.add(
         pw.TableRow(
           decoration: pw.BoxDecoration(
@@ -476,19 +387,19 @@ class PdfReportGenerator {
             ),
           ),
           children: <pw.Widget>[
+            _dataCell(movementNumber),
             _dataCell(entry.productName, bold: true),
-            _dataCell(entry.unitName),
-            _dataCell(
-              entry.direction.arabicLabel,
-              color: isIncoming ? _incomingColor : _outgoingColor,
-            ),
             _dataCell(
               '${isIncoming ? '+' : '-'}${entry.quantity.toDisplayString()}',
               color: isIncoming ? _incomingColor : _outgoingColor,
               bold: true,
             ),
+            _dataCell(entry.unitName),
+            _dataCell(
+              entry.direction.arabicLabel,
+              color: isIncoming ? _incomingColor : _outgoingColor,
+            ),
             _dataCell(entry.description),
-            _dataCell(entry.sourceLabel),
           ],
         ),
       );
@@ -497,12 +408,12 @@ class PdfReportGenerator {
     return pw.Table(
       border: pw.TableBorder.all(color: _borderColor, width: 0.75),
       columnWidths: const <int, pw.TableColumnWidth>{
-        0: pw.FlexColumnWidth(2.0),
-        1: pw.FlexColumnWidth(1.1),
-        2: pw.FlexColumnWidth(1.3),
-        3: pw.FlexColumnWidth(1.2),
-        4: pw.FlexColumnWidth(2.2),
-        5: pw.FlexColumnWidth(1.6),
+        0: pw.FlexColumnWidth(1.1),
+        1: pw.FlexColumnWidth(1.9),
+        2: pw.FlexColumnWidth(1.2),
+        3: pw.FlexColumnWidth(1.0),
+        4: pw.FlexColumnWidth(1.1),
+        5: pw.FlexColumnWidth(2.3),
       },
       children: rows,
     );
