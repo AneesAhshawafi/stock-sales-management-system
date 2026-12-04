@@ -6,6 +6,7 @@ import 'package:stock_sales_management_system/core/presentation/shell/app_shell_
 import 'package:stock_sales_management_system/core/presentation/shell/shell_placeholder_screens.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_motion.dart';
 import 'package:stock_sales_management_system/core/router/app_routes.dart';
+import 'package:stock_sales_management_system/features/backup_restore/presentation/screens/backup_restore_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/cashbox_routes.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/bank_deposit_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_expense_screen.dart';
@@ -21,6 +22,7 @@ import 'package:stock_sales_management_system/features/products_units/presentati
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/product_form_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/units_screen.dart';
+import 'package:stock_sales_management_system/features/settings/presentation/screens/settings_screen.dart';
 
 /// Builds a calm RTL-aware transition page whose duration collapses to
 /// [Duration.zero] when [MediaQuery.disableAnimationsOf] is true.
@@ -290,10 +292,8 @@ GoRouter createAppRouter({
           context: context,
           key: state.pageKey,
           name: state.name,
-          child: const SecondaryPlaceholderScreen(
-            title: 'الإعدادات',
-            icon: LucideIcons.settings,
-            description: 'ستتوفر هنا إدارة المستخدم المحلي وإعدادات التطبيق.',
+          child: SettingsScreen(
+            onOpenBackupRestore: () => context.push(AppRoutes.backupRestore),
           ),
         ),
       ),
@@ -305,11 +305,7 @@ GoRouter createAppRouter({
           context: context,
           key: state.pageKey,
           name: state.name,
-          child: const SecondaryPlaceholderScreen(
-            title: 'النسخ الاحتياطي والاستعادة',
-            icon: LucideIcons.databaseBackup,
-            description: 'ستتوفر هنا أدوات النسخ الاحتياطي المشمول بالصور والاستعادة الآمنة.',
-          ),
+          child: const BackupRestoreScreen(),
         ),
       ),
     ],

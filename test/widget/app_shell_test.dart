@@ -150,11 +150,13 @@ void main() {
         expect(find.text('وحدات القياس'), findsWidgets);
 
         router.go(AppRoutes.settings);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('الإعدادات'), findsWidgets);
 
         router.go(AppRoutes.backupRestore);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('النسخ الاحتياطي والاستعادة'), findsWidgets);
       },
     );
