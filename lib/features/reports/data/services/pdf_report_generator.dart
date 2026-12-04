@@ -312,9 +312,9 @@ class PdfReportGenerator {
           ),
         ),
         children: <pw.Widget>[
-          _headerCell('المبلغ'),
-          _headerCell('النوع'),
           _headerCell('الوصف'),
+          _headerCell('النوع'),
+          _headerCell('المبلغ'),
         ],
       ),
     ];
@@ -332,13 +332,13 @@ class PdfReportGenerator {
             ),
           ),
           children: <pw.Widget>[
+            _dataCell(entry.description),
+            _dataCell(typeLabel),
             _dataCell(
               '${isIncoming ? '+' : '-'}${entry.amount.format()}',
               color: isIncoming ? _incomingColor : _outgoingColor,
               bold: true,
             ),
-            _dataCell(typeLabel),
-            _dataCell(entry.description),
           ],
         ),
       );
@@ -347,9 +347,9 @@ class PdfReportGenerator {
     return pw.Table(
       border: pw.TableBorder.all(color: _borderColor, width: 0.75),
       columnWidths: const <int, pw.TableColumnWidth>{
-        0: pw.FlexColumnWidth(1.5),
+        0: pw.FlexColumnWidth(2.7),
         1: pw.FlexColumnWidth(1.8),
-        2: pw.FlexColumnWidth(2.7),
+        2: pw.FlexColumnWidth(1.5),
       },
       children: rows,
     );
@@ -364,12 +364,12 @@ class PdfReportGenerator {
           ),
         ),
         children: <pw.Widget>[
-          _headerCell('رقم الحركة'),
-          _headerCell('المنتج'),
-          _headerCell('الكمية'),
-          _headerCell('الوحدة'),
-          _headerCell('الاتجاه'),
           _headerCell('الوصف'),
+          _headerCell('الاتجاه'),
+          _headerCell('الوحدة'),
+          _headerCell('الكمية'),
+          _headerCell('المنتج'),
+          _headerCell('رقم الحركة'),
         ],
       ),
     ];
@@ -387,19 +387,19 @@ class PdfReportGenerator {
             ),
           ),
           children: <pw.Widget>[
-            _dataCell(movementNumber),
-            _dataCell(entry.productName, bold: true),
+            _dataCell(entry.description),
+            _dataCell(
+              entry.direction.arabicLabel,
+              color: isIncoming ? _incomingColor : _outgoingColor,
+            ),
+            _dataCell(entry.unitName),
             _dataCell(
               '${isIncoming ? '+' : '-'}${entry.quantity.toDisplayString()}',
               color: isIncoming ? _incomingColor : _outgoingColor,
               bold: true,
             ),
-            _dataCell(entry.unitName),
-            _dataCell(
-              entry.direction.arabicLabel,
-              color: isIncoming ? _incomingColor : _outgoingColor,
-            ),
-            _dataCell(entry.description),
+            _dataCell(entry.productName, bold: true),
+            _dataCell(movementNumber),
           ],
         ),
       );
@@ -408,12 +408,12 @@ class PdfReportGenerator {
     return pw.Table(
       border: pw.TableBorder.all(color: _borderColor, width: 0.75),
       columnWidths: const <int, pw.TableColumnWidth>{
-        0: pw.FlexColumnWidth(1.1),
-        1: pw.FlexColumnWidth(1.9),
-        2: pw.FlexColumnWidth(1.2),
-        3: pw.FlexColumnWidth(1.0),
-        4: pw.FlexColumnWidth(1.1),
-        5: pw.FlexColumnWidth(2.3),
+        0: pw.FlexColumnWidth(2.3),
+        1: pw.FlexColumnWidth(1.1),
+        2: pw.FlexColumnWidth(1.0),
+        3: pw.FlexColumnWidth(1.2),
+        4: pw.FlexColumnWidth(1.9),
+        5: pw.FlexColumnWidth(1.1),
       },
       children: rows,
     );

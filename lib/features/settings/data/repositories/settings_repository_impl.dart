@@ -111,6 +111,9 @@ class SettingsRepositoryImpl implements SettingsRepository {
     final requireReceiptDocument =
         (map[AppSettingKeys.requireReceiptDocument] ?? 'false').toLowerCase() ==
         'true';
+    final onboardingCompleted =
+        (map[AppSettingKeys.onboardingCompleted] ?? 'false').toLowerCase() ==
+        'true';
     final currency = map[AppSettingKeys.currency] ?? 'YER';
     final schemaVersion =
         int.tryParse(map[AppSettingKeys.schemaVersion] ?? '') ??
@@ -131,6 +134,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
       requireReceiptDocument: requireReceiptDocument,
       currency: currency,
       schemaVersion: schemaVersion,
+      onboardingCompleted: onboardingCompleted,
       lastBackupAt: lastBackupAt,
     );
   }
@@ -148,6 +152,14 @@ class SettingsRepositoryImpl implements SettingsRepository {
     return _dao.upsertSetting(
       key: AppSettingKeys.requireReceiptDocument,
       value: required ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<void> setOnboardingCompleted(bool completed) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.onboardingCompleted,
+      value: completed ? 'true' : 'false',
     );
   }
 

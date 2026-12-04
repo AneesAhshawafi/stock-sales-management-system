@@ -31,6 +31,8 @@ abstract final class AppRoutes {
   static const String units = '/units';
   static const String settings = '/settings';
   static const String backupRestore = '/backup-restore';
+  static const String aboutApp = '/about-app';
+  static const String aboutDeveloper = '/about-developer';
 
   // Route names.
   static const String homeName = 'home';
@@ -43,6 +45,8 @@ abstract final class AppRoutes {
   static const String unitsName = 'units';
   static const String settingsName = 'settings';
   static const String backupRestoreName = 'backup-restore';
+  static const String aboutAppName = 'about-app';
+  static const String aboutDeveloperName = 'about-developer';
 
   /// Ordered 5 bottom navigation destinations from `ui_ux_specification.md` §2.
   static const List<AppNavTab> primaryTabs = <AppNavTab>[

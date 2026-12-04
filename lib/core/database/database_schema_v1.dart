@@ -33,6 +33,7 @@ abstract final class AppSettingKeys {
   static const String schemaVersion = 'schema_version';
   static const String activeUserId = 'active_user_id';
   static const String requireReceiptDocument = 'require_receipt_document';
+  static const String onboardingCompleted = 'onboarding_completed';
 }
 
 /// SQLite DDL, constraints, indexes, triggers, and initial seed data for

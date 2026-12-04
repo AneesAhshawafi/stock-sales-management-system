@@ -22,6 +22,8 @@ import 'package:stock_sales_management_system/features/products_units/presentati
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/product_form_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/units_screen.dart';
+import 'package:stock_sales_management_system/features/about/presentation/screens/about_app_screen.dart';
+import 'package:stock_sales_management_system/features/about/presentation/screens/about_developer_screen.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
 import 'package:stock_sales_management_system/features/sales/presentation/sales_routes.dart';
 import 'package:stock_sales_management_system/features/sales/presentation/screens/create_sale_screen.dart';
@@ -324,6 +326,28 @@ GoRouter createAppRouter({
           key: state.pageKey,
           name: state.name,
           child: const BackupRestoreScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.aboutApp,
+        name: AppRoutes.aboutAppName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const AboutAppScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.aboutDeveloper,
+        name: AppRoutes.aboutDeveloperName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
+          context: context,
+          key: state.pageKey,
+          name: state.name,
+          child: const AboutDeveloperScreen(),
         ),
       ),
     ],

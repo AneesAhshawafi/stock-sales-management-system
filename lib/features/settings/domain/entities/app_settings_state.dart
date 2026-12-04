@@ -5,6 +5,7 @@ class AppSettingsState {
     required this.requireReceiptDocument,
     required this.currency,
     required this.schemaVersion,
+    this.onboardingCompleted = false,
     this.lastBackupAt,
   });
 
@@ -12,6 +13,7 @@ class AppSettingsState {
   final bool requireReceiptDocument;
   final String currency;
   final int schemaVersion;
+  final bool onboardingCompleted;
   final DateTime? lastBackupAt;
 
   AppSettingsState copyWith({
@@ -19,6 +21,7 @@ class AppSettingsState {
     bool? requireReceiptDocument,
     String? currency,
     int? schemaVersion,
+    bool? onboardingCompleted,
     DateTime? lastBackupAt,
     bool clearLastBackupAt = false,
   }) {
@@ -28,6 +31,7 @@ class AppSettingsState {
           requireReceiptDocument ?? this.requireReceiptDocument,
       currency: currency ?? this.currency,
       schemaVersion: schemaVersion ?? this.schemaVersion,
+      onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
       lastBackupAt: clearLastBackupAt
           ? null
           : (lastBackupAt ?? this.lastBackupAt),
@@ -42,6 +46,7 @@ class AppSettingsState {
           other.requireReceiptDocument == requireReceiptDocument &&
           other.currency == currency &&
           other.schemaVersion == schemaVersion &&
+          other.onboardingCompleted == onboardingCompleted &&
           other.lastBackupAt == lastBackupAt;
 
   @override
@@ -50,6 +55,7 @@ class AppSettingsState {
     requireReceiptDocument,
     currency,
     schemaVersion,
+    onboardingCompleted,
     lastBackupAt,
   );
 }

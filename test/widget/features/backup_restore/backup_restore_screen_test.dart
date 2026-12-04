@@ -58,6 +58,10 @@ class _FakeSettingsRepository implements SettingsRepository {
       throw UnimplementedError();
 
   @override
+  Future<void> setOnboardingCompleted(bool completed) =>
+      throw UnimplementedError();
+
+  @override
   Future<LocalUser> setUserActive({
     required int userId,
     required bool isActive,

@@ -79,6 +79,11 @@ class _InMemorySettingsRepository implements SettingsRepository {
   }
 
   @override
+  Future<void> setOnboardingCompleted(bool completed) async {
+    settings = settings.copyWith(onboardingCompleted: completed);
+  }
+
+  @override
   Future<LocalUser> setUserActive({
     required int userId,
     required bool isActive,

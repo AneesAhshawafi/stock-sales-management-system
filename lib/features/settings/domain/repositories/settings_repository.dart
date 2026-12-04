@@ -40,4 +40,7 @@ abstract interface class SettingsRepository {
 
   /// Sets `require_receipt_document` in `app_settings`.
   Future<void> setRequireReceiptDocument(bool required);
+
+  /// Sets `onboarding_completed` in `app_settings`.
+  Future<void> setOnboardingCompleted(bool completed);
 }

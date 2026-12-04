@@ -164,6 +164,18 @@ class MorePlaceholderScreen extends StatelessWidget {
         subtitle: 'حفظ نسخة احتياطية كاملة مع المستندات أو استعادتها',
         icon: LucideIcons.databaseBackup,
       ),
+      _MoreMenuEntry(
+        route: AppRoutes.aboutApp,
+        title: 'عن التطبيق',
+        subtitle: 'التعريف بتطبيق مِداد المحاسبي وإمكاناته',
+        icon: LucideIcons.info,
+      ),
+      _MoreMenuEntry(
+        route: AppRoutes.aboutDeveloper,
+        title: 'عن المطوّر',
+        subtitle: 'بيانات المطور وخيارات التواصل المباشر',
+        icon: LucideIcons.code2,
+      ),
     ];
 
     return Scaffold(

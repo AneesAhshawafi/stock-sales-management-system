@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
+import 'package:stock_sales_management_system/core/presentation/shell/app_shell_scaffold.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_colors.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_spacing.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_typography.dart';
@@ -26,6 +27,11 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'القائمة الجانبية',
+          icon: const Icon(LucideIcons.panelRightOpen),
+          onPressed: () => AppShellScaffold.openDrawer(context),
+        ),
         title: const Text('الرئيسية'),
         actions: <Widget>[
           IconButton(
