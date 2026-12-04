@@ -1,0 +1,29 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stock_sales_management_system/core/di/home_providers.dart';
+
+import '../../domain/entities/home_dashboard_summary.dart';
+
+final homeControllerProvider =
+    AsyncNotifierProvider<HomeController, HomeDashboardSummary>(
+      HomeController.new,
+    );
+
+class HomeController extends AsyncNotifier<HomeDashboardSummary> {
+  @override
+  Future<HomeDashboardSummary> build() async {
+    final useCase = await ref.read(
+      getHomeDashboardSummaryUseCaseProvider.future,
+    );
+    return useCase();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading<HomeDashboardSummary>();
+    state = await AsyncValue.guard(() async {
+      final useCase = await ref.read(
+        getHomeDashboardSummaryUseCaseProvider.future,
+      );
+      return useCase();
+    });
+  }
+}
