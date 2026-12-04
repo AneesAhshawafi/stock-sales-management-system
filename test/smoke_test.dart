@@ -4,12 +4,15 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stock_sales_management_system/main.dart';
 
 void main() {
-  testWidgets('MainApp renders initial baseline widget tree', (tester) async {
+  testWidgets('MainApp renders initial RTL Arabic shell widget tree', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MainApp());
+    await tester.pumpAndSettle();
 
     expect(find.byType(MainApp), findsOneWidget);
     expect(find.byType(MaterialApp), findsOneWidget);
-    expect(find.text('Hello World!'), findsOneWidget);
+    expect(find.text('الرئيسية'), findsWidgets);
   });
 
   test('sqflite_common_ffi opens an in-memory SQLite database', () async {
