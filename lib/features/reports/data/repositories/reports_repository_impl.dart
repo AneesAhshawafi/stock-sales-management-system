@@ -10,11 +10,13 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
+import '../../domain/entities/report_product_balance.dart';
 import '../../domain/repositories/reports_repository.dart';
 import '../datasources/reports_dao.dart';
 
-/// SQLite-backed [ReportsRepository] computing exact chronological cashbox
-/// balances and aggregated daily inventory movements.
+/// SQLite-backed [ReportsRepository] computing chronological financial/sales
+/// reports, aggregated inventory movements, multi-image attachments, and
+/// time-accurate ending stock balances per warehouse.
 class ReportsRepositoryImpl implements ReportsRepository {
   const ReportsRepositoryImpl(this._dao);
 
@@ -23,38 +25,62 @@ class ReportsRepositoryImpl implements ReportsRepository {
   @override
   Future<DailyFinancialReport> getDailyFinancialReport(
     String localDate, {
+    String? toLocalDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
+    int? statsWarehouseId,
     TransactionContext? tx,
   }) async {
-    final parsedDate = IsoDate.parseDate(localDate);
-    final bounds = IsoDate.localDayBounds(parsedDate);
+    final parsedFrom = IsoDate.parseDate(localDate);
+    final parsedTo = toLocalDate == null
+        ? parsedFrom
+        : IsoDate.parseDate(toLocalDate);
+    final startInclusive = IsoDate.localDayBounds(parsedFrom).startInclusive;
+    final endInclusive = IsoDate.localDayBounds(parsedTo).endInclusive;
 
     final currency = await _dao.getCurrency(tx: tx);
-    final openingMinor = await _dao.queryCashBalanceBefore(
-      bounds.startInclusive,
-      tx: tx,
-    );
+    final isProductFiltered = productIds.isNotEmpty;
+    final isWarehouseFiltered = warehouseId != null;
+
+    final openingMinor = (isProductFiltered || isWarehouseFiltered)
+        ? 0
+        : await _dao.queryCashBalanceBefore(startInclusive, tx: tx);
     final openingBalance = Money(openingMinor);
 
     final rawEntries = await _dao.queryFinancialEntriesForDay(
-      startInclusive: bounds.startInclusive,
-      endInclusive: bounds.endInclusive,
+      startInclusive: startInclusive,
+      endInclusive: endInclusive,
+      warehouseId: warehouseId,
       tx: tx,
     );
 
-    final saleIds = rawEntries
-        .map((row) => row['sale_id'] as int?)
-        .whereType<int>()
-        .toSet()
-        .toList();
+    final cashTxIds = <int>[];
+    final saleIds = <int>[];
+    for (final row in rawEntries) {
+      cashTxIds.add(row['id'] as int);
+      final sId = row['sale_id'] as int?;
+      if (sId != null) saleIds.add(sId);
+    }
+
     final rawSaleLines = await _dao.querySaleLinesBySaleIds(saleIds, tx: tx);
+    final docs = await _dao.queryDocumentsForFinancialEntries(
+      cashTransactionIds: cashTxIds,
+      saleIds: saleIds,
+      tx: tx,
+    );
+
     final linesBySaleId = <int, List<ReportSaleLine>>{};
     for (final row in rawSaleLines) {
       final saleId = row['sale_id'] as int;
+      final pId = row['product_id'] as int;
+      if (isProductFiltered && !productIds.contains(pId)) {
+        continue;
+      }
       linesBySaleId
           .putIfAbsent(saleId, () => <ReportSaleLine>[])
           .add(
             ReportSaleLine(
-              productId: row['product_id'] as int,
+              productId: pId,
               productName: row['product_name'] as String,
               unitName: row['unit_name'] as String,
               quantity: ScaledQuantity(row['quantity'] as int),
@@ -66,17 +92,43 @@ class ReportsRepositoryImpl implements ReportsRepository {
 
     var runningBalance = openingBalance;
     final entries = <DailyFinancialEntry>[];
+    final reportedProductIds = <int>{};
+
     for (final row in rawEntries) {
+      final id = row['id'] as int;
       final type = CashTransactionType.fromDbValue(
         row['transaction_type'] as String,
       );
       final direction = CashDirection.fromDbValue(row['direction'] as String);
       final status = CashTransactionStatus.fromDbValue(row['status'] as String);
-      final amount = Money(row['amount_minor'] as int);
       final saleId = row['sale_id'] as int?;
+      final matchingSaleLines = saleId == null
+          ? const <ReportSaleLine>[]
+          : List<ReportSaleLine>.unmodifiable(
+              linesBySaleId[saleId] ?? const <ReportSaleLine>[],
+            );
+
+      if (isProductFiltered && (saleId == null || matchingSaleLines.isEmpty)) {
+        continue;
+      }
+
+      for (final line in matchingSaleLines) {
+        reportedProductIds.add(line.productId);
+      }
+
+      final Money amount;
+      if (isProductFiltered) {
+        var lineSum = Money.zero;
+        for (final line in matchingSaleLines) {
+          lineSum = lineSum + line.lineTotal;
+        }
+        amount = lineSum;
+      } else {
+        amount = Money(row['amount_minor'] as int);
+      }
+
       final invoiceNumber = (row['invoice_number'] as String?)?.trim();
       final rawDescription = (row['description'] as String?)?.trim();
-
       final description = (rawDescription != null && rawDescription.isNotEmpty)
           ? rawDescription
           : (invoiceNumber != null && invoiceNumber.isNotEmpty
@@ -89,9 +141,14 @@ class ReportsRepositoryImpl implements ReportsRepository {
           : runningBalance - amount;
       runningBalance = balanceAfter;
 
+      final combinedPaths = <String>[
+        ...?docs.byCashTxId[id],
+        if (saleId != null) ...?docs.bySaleId[saleId],
+      ];
+
       entries.add(
         DailyFinancialEntry(
-          id: row['id'] as int,
+          id: id,
           occurredAt: IsoDate.parseTimestamp(row['occurred_at'] as String),
           transactionType: type,
           direction: direction,
@@ -103,86 +160,175 @@ class ReportsRepositoryImpl implements ReportsRepository {
           operatorName: row['operator_name'] as String,
           invoiceNumber: invoiceNumber,
           saleId: saleId,
-          saleLines: saleId == null
-              ? const <ReportSaleLine>[]
-              : List<ReportSaleLine>.unmodifiable(
-                  linesBySaleId[saleId] ?? const <ReportSaleLine>[],
-                ),
-          attachmentRelativePath: row['attachment_relative_path'] as String?,
+          saleLines: matchingSaleLines,
+          attachmentRelativePath: combinedPaths.isEmpty
+              ? null
+              : combinedPaths.first,
+          attachmentRelativePaths: List<String>.unmodifiable(combinedPaths),
         ),
       );
     }
 
+    final effectiveStatsWarehouseId = statsWarehouseId ?? warehouseId;
+    final statsWarehouseName = await _dao.getWarehouseName(
+      effectiveStatsWarehouseId,
+      tx: tx,
+    );
+    final statsTargetProducts = isProductFiltered
+        ? productIds
+        : reportedProductIds;
+    final endingRows = await _dao.queryEndingStockBalancesAsOf(
+      endInclusive: endInclusive,
+      warehouseId: effectiveStatsWarehouseId,
+      targetProductIds: statsTargetProducts,
+      tx: tx,
+    );
+    final endingBalances = endingRows
+        .map(
+          (row) => ReportProductBalance(
+            productId: row['product_id'] as int,
+            productName: row['product_name'] as String,
+            unitName: row['unit_name'] as String,
+            remainingBalance: ScaledQuantity(row['balance_scaled'] as int),
+            warehouseId: effectiveStatsWarehouseId,
+            warehouseName: statsWarehouseName,
+          ),
+        )
+        .toList(growable: false);
+
+    final formattedFrom = IsoDate.formatDate(parsedFrom);
+    final formattedTo = IsoDate.formatDate(parsedTo);
+
     return DailyFinancialReport(
-      date: IsoDate.formatDate(parsedDate),
+      date: formattedFrom,
+      toDate: formattedTo == formattedFrom ? null : formattedTo,
       currency: currency,
       openingDayBalance: openingBalance,
       entries: List<DailyFinancialEntry>.unmodifiable(entries),
       closingBalance: runningBalance,
+      warehouseName: statsWarehouseName,
+      filteredProductIds: Set<int>.unmodifiable(productIds),
+      endingProductBalances: List<ReportProductBalance>.unmodifiable(
+        endingBalances,
+      ),
     );
   }
 
   @override
   Future<DailyInventoryReport> getDailyInventoryReport(
     String localDate, {
+    String? toLocalDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
     TransactionContext? tx,
   }) async {
-    final parsedDate = IsoDate.parseDate(localDate);
-    final bounds = IsoDate.localDayBounds(parsedDate);
+    final parsedFrom = IsoDate.parseDate(localDate);
+    final parsedTo = toLocalDate == null
+        ? parsedFrom
+        : IsoDate.parseDate(toLocalDate);
+    final startInclusive = IsoDate.localDayBounds(parsedFrom).startInclusive;
+    final endInclusive = IsoDate.localDayBounds(parsedTo).endInclusive;
 
     final nonSaleRows = await _dao.queryNonSaleStockMovementsForDay(
-      startInclusive: bounds.startInclusive,
-      endInclusive: bounds.endInclusive,
+      startInclusive: startInclusive,
+      endInclusive: endInclusive,
+      warehouseId: warehouseId,
+      productIds: productIds,
       tx: tx,
     );
     final aggregatedSaleRows = await _dao.queryAggregatedSaleMovementsForDay(
-      startInclusive: bounds.startInclusive,
-      endInclusive: bounds.endInclusive,
+      startInclusive: startInclusive,
+      endInclusive: endInclusive,
+      warehouseId: warehouseId,
+      productIds: productIds,
+      tx: tx,
+    );
+
+    final movementIds = nonSaleRows
+        .map((row) => row['movement_id'] as int)
+        .toList(growable: false);
+    final docsByMovement = await _dao.queryDocumentsForMovements(
+      movementIds,
       tx: tx,
     );
 
     final entries = <DailyInventoryEntry>[];
+    final reportedProductIds = <int>{};
 
     for (final row in nonSaleRows) {
+      final movementId = row['movement_id'] as int;
+      final productId = row['product_id'] as int;
+      reportedProductIds.add(productId);
+
       final movementType = StockMovementType.fromDbValue(
         row['movement_type'] as String,
       );
-      final direction = MovementDirection.fromDbValue(
+      final rawDirection = MovementDirection.fromDbValue(
         row['direction'] as String,
       );
+      final targetWarehouseId = row['target_warehouse_id'] as int?;
+      final srcWarehouseName =
+          (row['warehouse_name'] as String?) ?? 'المخزن الرئيسي';
+      final targetWarehouseName = row['target_warehouse_name'] as String?;
+
+      final isIncomingToScopedWarehouse =
+          warehouseId != null && targetWarehouseId == warehouseId;
+      final effectiveDirection = isIncomingToScopedWarehouse
+          ? rawDirection.opposite
+          : rawDirection;
+
       final lineDesc = (row['line_description'] as String?)?.trim();
       final movementDesc = (row['movement_description'] as String?)?.trim();
       final docNumber = (row['document_number'] as String?)?.trim();
 
-      final description = (lineDesc != null && lineDesc.isNotEmpty)
-          ? lineDesc
-          : (movementDesc != null && movementDesc.isNotEmpty
-                ? movementDesc
-                : movementType.arabicLabel);
+      String description;
+      if (lineDesc != null && lineDesc.isNotEmpty) {
+        description = lineDesc;
+      } else if (movementDesc != null && movementDesc.isNotEmpty) {
+        description = movementDesc;
+      } else if (targetWarehouseName != null) {
+        description = isIncomingToScopedWarehouse
+            ? 'تحويل مخزني وارد من $srcWarehouseName'
+            : 'تحويل مخزني صادر إلى $targetWarehouseName';
+      } else {
+        description = movementType.arabicLabel;
+      }
+
+      if (targetWarehouseName != null && warehouseId == null) {
+        description = '$description ($srcWarehouseName → $targetWarehouseName)';
+      }
 
       final sourceLabel = (docNumber != null && docNumber.isNotEmpty)
           ? '${movementType.arabicLabel} ($docNumber)'
           : movementType.arabicLabel;
 
+      final paths = docsByMovement[movementId] ?? const <String>[];
+
       entries.add(
         DailyInventoryEntry(
-          movementId: row['movement_id'] as int,
+          movementId: movementId,
           occurredAt: IsoDate.parseTimestamp(row['occurred_at'] as String),
-          productId: row['product_id'] as int,
+          productId: productId,
           productName: row['product_name'] as String,
           unitName: row['unit_name'] as String,
           movementType: movementType,
-          direction: direction,
+          direction: effectiveDirection,
           quantity: ScaledQuantity(row['quantity'] as int),
           description: description,
           sourceLabel: sourceLabel,
           operatorName: row['operator_name'] as String,
-          attachmentRelativePath: row['attachment_relative_path'] as String?,
+          warehouseName: isIncomingToScopedWarehouse
+              ? targetWarehouseName
+              : srcWarehouseName,
+          attachmentRelativePath: paths.isEmpty ? null : paths.first,
+          attachmentRelativePaths: List<String>.unmodifiable(paths),
         ),
       );
     }
 
     for (final row in aggregatedSaleRows) {
+      final productId = row['product_id'] as int;
+      reportedProductIds.add(productId);
       final operatorName = row['operator_name'] as String;
       final firstOccurredAt = row['first_occurred_at'] as String?;
       entries.add(
@@ -191,7 +337,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
           occurredAt: firstOccurredAt == null
               ? null
               : IsoDate.parseTimestamp(firstOccurredAt),
-          productId: row['product_id'] as int,
+          productId: productId,
           productName: row['product_name'] as String,
           unitName: row['unit_name'] as String,
           movementType: StockMovementType.sale,
@@ -205,8 +351,44 @@ class ReportsRepositoryImpl implements ReportsRepository {
       );
     }
 
+    final scopedWarehouseName = await _dao.getWarehouseName(
+      warehouseId,
+      tx: tx,
+    );
+    final statsTargets = productIds.isNotEmpty
+        ? productIds
+        : reportedProductIds;
+    final endingRows = await _dao.queryEndingStockBalancesAsOf(
+      endInclusive: endInclusive,
+      warehouseId: warehouseId,
+      targetProductIds: statsTargets,
+      includeConsumablesWhenUnfiltered: true,
+      tx: tx,
+    );
+    final endingBalances = endingRows
+        .map(
+          (row) => ReportProductBalance(
+            productId: row['product_id'] as int,
+            productName: row['product_name'] as String,
+            unitName: row['unit_name'] as String,
+            remainingBalance: ScaledQuantity(row['balance_scaled'] as int),
+            warehouseId: warehouseId,
+            warehouseName: scopedWarehouseName,
+          ),
+        )
+        .toList(growable: false);
+
+    final formattedFrom = IsoDate.formatDate(parsedFrom);
+    final formattedTo = IsoDate.formatDate(parsedTo);
+
     return DailyInventoryReport(
-      date: IsoDate.formatDate(parsedDate),
+      date: formattedFrom,
+      toDate: formattedTo == formattedFrom ? null : formattedTo,
+      warehouseName: scopedWarehouseName,
+      filteredProductIds: Set<int>.unmodifiable(productIds),
+      endingProductBalances: List<ReportProductBalance>.unmodifiable(
+        endingBalances,
+      ),
       entries: List<DailyInventoryEntry>.unmodifiable(entries),
     );
   }

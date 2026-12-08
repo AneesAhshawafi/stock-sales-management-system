@@ -5,6 +5,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stock_sales_management_system/core/di/core_providers.dart';
+import 'package:stock_sales_management_system/core/di/inventory_providers.dart';
+import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 import 'package:stock_sales_management_system/core/di/reports_providers.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
@@ -16,10 +18,20 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/movement_direction.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/warehouse.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/repositories/warehouses_repository.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_warehouses_usecase.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/entities/product.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/entities/product_filter.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/entities/product_type.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/repositories/products_repository.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/usecases/get_products_usecase.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_financial_report.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_inventory_report.dart';
+import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_balance.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/pdf_export_gateway.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/reports_repository.dart';
+import 'package:stock_sales_management_system/features/reports/presentation/providers/reports_controller.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
 
 class _FixedClock implements Clock {
@@ -30,15 +42,43 @@ class _FixedClock implements Clock {
 }
 
 class _FakeReportsRepo implements ReportsRepository {
+  String? lastFromDate;
+  String? lastToDate;
+  int? lastWarehouseId;
+  int? lastStatsWarehouseId;
+  Set<int> lastProductIds = const <int>{};
+
   @override
   Future<DailyFinancialReport> getDailyFinancialReport(
     String localDate, {
+    String? toLocalDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
+    int? statsWarehouseId,
     TransactionContext? tx,
   }) async {
+    lastFromDate = localDate;
+    lastToDate = toLocalDate;
+    lastWarehouseId = warehouseId;
+    lastProductIds = productIds;
+    lastStatsWarehouseId = statsWarehouseId;
     return DailyFinancialReport(
       date: localDate,
+      toDate: toLocalDate,
       currency: 'YER',
       openingDayBalance: const Money(10000),
+      warehouseName: statsWarehouseId == 2 ? 'فرع عدن' : 'المخزن الرئيسي',
+      filteredProductIds: productIds,
+      endingProductBalances: <ReportProductBalance>[
+        ReportProductBalance(
+          productId: 1,
+          productName: 'سكر',
+          unitName: 'كيس',
+          remainingBalance: ScaledQuantity.fromInt(8),
+          warehouseId: statsWarehouseId,
+          warehouseName: statsWarehouseId == 2 ? 'فرع عدن' : 'المخزن الرئيسي',
+        ),
+      ],
       entries: <DailyFinancialEntry>[
         DailyFinancialEntry(
           id: 1,
@@ -73,10 +113,20 @@ class _FakeReportsRepo implements ReportsRepository {
   @override
   Future<DailyInventoryReport> getDailyInventoryReport(
     String localDate, {
+    String? toLocalDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
     TransactionContext? tx,
   }) async {
+    lastFromDate = localDate;
+    lastToDate = toLocalDate;
+    lastWarehouseId = warehouseId;
+    lastProductIds = productIds;
     return DailyInventoryReport(
       date: localDate,
+      toDate: toLocalDate,
+      warehouseName: warehouseId == 2 ? 'فرع عدن' : null,
+      filteredProductIds: productIds,
       entries: <DailyInventoryEntry>[
         DailyInventoryEntry(
           productId: 1,
@@ -92,6 +142,57 @@ class _FakeReportsRepo implements ReportsRepository {
       ],
     );
   }
+}
+
+class _FakeWarehousesRepository implements WarehousesRepository {
+  @override
+  Future<List<Warehouse>> getWarehouses({
+    bool? isActive,
+    TransactionContext? tx,
+  }) async => <Warehouse>[
+    Warehouse(
+      id: 1,
+      name: 'المخزن الرئيسي',
+      isDefault: true,
+      isActive: true,
+      createdAt: DateTime(2026, 12, 4),
+      updatedAt: DateTime(2026, 12, 4),
+    ),
+    Warehouse(
+      id: 2,
+      name: 'فرع عدن',
+      isDefault: false,
+      isActive: true,
+      createdAt: DateTime(2026, 12, 4),
+      updatedAt: DateTime(2026, 12, 4),
+    ),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeProductsRepository implements ProductsRepository {
+  @override
+  Future<List<Product>> getProducts(
+    ProductFilter filter, {
+    TransactionContext? tx,
+  }) async => <Product>[
+    Product(
+      id: 1,
+      name: 'سكر',
+      productType: ProductType.saleable,
+      unitId: 1,
+      unitName: 'كيس',
+      sellingPrice: const Money(2500),
+      isActive: true,
+      createdAt: DateTime(2026, 12, 4),
+      updatedAt: DateTime(2026, 12, 4),
+    ),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakePdfGateway implements PdfExportGateway {
@@ -166,6 +267,78 @@ void main() {
 
       expect(find.text('مبيعات (أحمد)'), findsOneWidget);
       expect(find.text('سكر'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ReportsScreen preserves selected date range/filters across data version bumps and shows ending stock stats',
+    (tester) async {
+      final fakeRepo = _FakeReportsRepo();
+      final fakeGateway = _FakePdfGateway();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(
+              _FixedClock(DateTime(2026, 12, 4, 14, 0)),
+            ),
+            reportsRepositoryProvider.overrideWith((ref) async => fakeRepo),
+            pdfExportGatewayProvider.overrideWith((ref) async => fakeGateway),
+            getWarehousesUseCaseProvider.overrideWith(
+              (ref) async => GetWarehousesUseCase(_FakeWarehousesRepository()),
+            ),
+            getProductsUseCaseProvider.overrideWith(
+              (ref) async => GetProductsUseCase(_FakeProductsRepository()),
+            ),
+          ],
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: const <Locale>[Locale('ar')],
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.light,
+            home: const ReportsScreen(),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Verify ending stock statistics card renders on Financial report.
+      expect(
+        find.byKey(const Key('reports_ending_stock_stats_card')),
+        findsOneWidget,
+      );
+      expect(find.text('8 كيس'), findsOneWidget);
+
+      // Change date range and product filter via controller, then bump versions.
+      final element = tester.element(find.byType(ReportsScreen));
+      final container = ProviderScope.containerOf(element);
+      await container
+          .read(reportsControllerProvider.notifier)
+          .setDateRange(DateTime(2026, 12, 1), DateTime(2026, 12, 3));
+      await container
+          .read(reportsControllerProvider.notifier)
+          .setWarehouseId(2);
+      await container.read(reportsControllerProvider.notifier).setProductIds(
+        <int>{1},
+      );
+      await tester.pumpAndSettle();
+
+      // Bump cashbox/sales version -> selected dates & filters must NOT reset!
+      container.read(salesVersionProvider.notifier).bump();
+      container.read(cashboxVersionProvider.notifier).bump();
+      await tester.pumpAndSettle();
+
+      expect(fakeRepo.lastFromDate, '2026-12-01');
+      expect(fakeRepo.lastToDate, '2026-12-03');
+      expect(fakeRepo.lastStatsWarehouseId, 2);
+      expect(fakeRepo.lastProductIds, <int>{1});
+      expect(find.text('2026-12-01'), findsOneWidget);
+      expect(find.text('2026-12-03'), findsOneWidget);
     },
   );
 }

@@ -2,7 +2,8 @@ import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 
-/// SQLite Data Access Object for daily financial and inventory reports.
+/// SQLite Data Access Object for financial and inventory reports across arbitrary
+/// date ranges, warehouse filters, product filters, and ending stock balances.
 class ReportsDao {
   const ReportsDao(this._appDatabase);
 
@@ -22,6 +23,23 @@ class ReportsDao {
     }
     final raw = (rows.single['value'] as String?)?.trim();
     return (raw == null || raw.isEmpty) ? 'YER' : raw;
+  }
+
+  Future<String?> getWarehouseName(
+    int? warehouseId, {
+    TransactionContext? tx,
+  }) async {
+    if (warehouseId == null) return null;
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.query(
+      DbTables.warehouses,
+      columns: const <String>['name'],
+      where: 'id = ?',
+      whereArgs: <Object?>[warehouseId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.single['name'] as String?;
   }
 
   /// Sums all posted/reversed cash transactions strictly before [startInclusive].
@@ -55,15 +73,23 @@ class ReportsDao {
 
   /// Fetches all posted/reversed cash transactions within
   /// `[startInclusive, endInclusive]`, ordered deterministically by
-  /// `(occurred_at ASC, id ASC)`.
+  /// `(occurred_at ASC, id ASC)`. Optionally restricts sale rows to [warehouseId].
   Future<List<Map<String, Object?>>> queryFinancialEntriesForDay({
     required String startInclusive,
     required String endInclusive,
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
-    return executor.rawQuery(
-      '''
+    final args = <Object?>[startInclusive, endInclusive];
+    final warehouseClause = warehouseId == null
+        ? ''
+        : ' AND s.warehouse_id = ?';
+    if (warehouseId != null) {
+      args.add(warehouseId);
+    }
+
+    return executor.rawQuery('''
       SELECT
         ct.id,
         ct.transaction_type,
@@ -75,31 +101,98 @@ class ReportsDao {
         ct.status,
         u.display_name AS operator_name,
         s.invoice_number AS invoice_number,
-        COALESCE(d_ct.file_path, d_sale.file_path) AS attachment_relative_path
+        s.warehouse_id AS sale_warehouse_id
       FROM ${DbTables.cashTransactions} ct
       INNER JOIN ${DbTables.users} u ON u.id = ct.created_by
       LEFT JOIN ${DbTables.sales} s ON s.id = ct.sale_id
-      LEFT JOIN ${DbTables.documents} d_ct ON d_ct.id = (
-        SELECT d2.id
-        FROM ${DbTables.documents} d2
-        WHERE d2.cash_transaction_id = ct.id
-        ORDER BY d2.id ASC
-        LIMIT 1
-      )
-      LEFT JOIN ${DbTables.documents} d_sale ON d_sale.id = (
-        SELECT d3.id
-        FROM ${DbTables.documents} d3
-        WHERE d3.sale_id = ct.sale_id
-        ORDER BY d3.id ASC
-        LIMIT 1
-      )
       WHERE ct.status IN ('posted', 'reversed')
         AND ct.occurred_at >= ?
-        AND ct.occurred_at <= ?
+        AND ct.occurred_at <= ?$warehouseClause
       ORDER BY ct.occurred_at ASC, ct.id ASC
-      ''',
-      <Object?>[startInclusive, endInclusive],
-    );
+      ''', args);
+  }
+
+  /// Batch loads all document file paths for [cashTransactionIds] and [saleIds].
+  Future<({Map<int, List<String>> byCashTxId, Map<int, List<String>> bySaleId})>
+  queryDocumentsForFinancialEntries({
+    required List<int> cashTransactionIds,
+    required List<int> saleIds,
+    TransactionContext? tx,
+  }) async {
+    final byCashTxId = <int, List<String>>{};
+    final bySaleId = <int, List<String>>{};
+    final executor = await _appDatabase.executorFor(tx);
+
+    if (cashTransactionIds.isNotEmpty) {
+      final uniqueIds = cashTransactionIds.toSet().toList(growable: false);
+      final placeholders = List<String>.filled(
+        uniqueIds.length,
+        '?',
+      ).join(', ');
+      final rows = await executor.rawQuery('''
+        SELECT cash_transaction_id, file_path
+        FROM ${DbTables.documents}
+        WHERE cash_transaction_id IN ($placeholders)
+        ORDER BY id ASC
+      ''', uniqueIds);
+      for (final row in rows) {
+        final txId = row['cash_transaction_id'] as int?;
+        final path = row['file_path'] as String?;
+        if (txId != null && path != null && path.trim().isNotEmpty) {
+          byCashTxId.putIfAbsent(txId, () => <String>[]).add(path);
+        }
+      }
+    }
+
+    if (saleIds.isNotEmpty) {
+      final uniqueIds = saleIds.toSet().toList(growable: false);
+      final placeholders = List<String>.filled(
+        uniqueIds.length,
+        '?',
+      ).join(', ');
+      final rows = await executor.rawQuery('''
+        SELECT sale_id, file_path
+        FROM ${DbTables.documents}
+        WHERE sale_id IN ($placeholders)
+        ORDER BY id ASC
+      ''', uniqueIds);
+      for (final row in rows) {
+        final sId = row['sale_id'] as int?;
+        final path = row['file_path'] as String?;
+        if (sId != null && path != null && path.trim().isNotEmpty) {
+          bySaleId.putIfAbsent(sId, () => <String>[]).add(path);
+        }
+      }
+    }
+
+    return (byCashTxId: byCashTxId, bySaleId: bySaleId);
+  }
+
+  /// Batch loads all document file paths for [movementIds].
+  Future<Map<int, List<String>>> queryDocumentsForMovements(
+    List<int> movementIds, {
+    TransactionContext? tx,
+  }) async {
+    if (movementIds.isEmpty) return const <int, List<String>>{};
+    final executor = await _appDatabase.executorFor(tx);
+    final uniqueIds = movementIds.toSet().toList(growable: false);
+    final placeholders = List<String>.filled(uniqueIds.length, '?').join(', ');
+    final rows = await executor.rawQuery('''
+      SELECT stock_movement_id, file_path
+      FROM ${DbTables.documents}
+      WHERE stock_movement_id IN ($placeholders)
+      ORDER BY id ASC
+    ''', uniqueIds);
+
+    final result = <int, List<String>>{};
+    for (final row in rows) {
+      final movementId = row['stock_movement_id'] as int?;
+      final path = row['file_path'] as String?;
+      if (movementId != null && path != null && path.trim().isNotEmpty) {
+        result.putIfAbsent(movementId, () => <String>[]).add(path);
+      }
+    }
+    return result;
   }
 
   /// Fetches line items for [saleIds] joined with product and unit names.
@@ -130,19 +223,41 @@ class ReportsDao {
   }
 
   /// Fetches individual non-sale stock movement lines (`opening`, `receipt`,
-  /// `issue`, `correction`) for `[startInclusive, endInclusive]`.
+  /// `issue`, `transfer`, `correction`) for `[startInclusive, endInclusive]`,
+  /// optionally scoped by [warehouseId] and [productIds].
   Future<List<Map<String, Object?>>> queryNonSaleStockMovementsForDay({
     required String startInclusive,
     required String endInclusive,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
-    return executor.rawQuery(
-      '''
+    final args = <Object?>[startInclusive, endInclusive];
+    final extraClauses = StringBuffer();
+
+    if (warehouseId != null) {
+      extraClauses.write(
+        ' AND (m.warehouse_id = ? OR m.target_warehouse_id = ?)',
+      );
+      args.addAll(<Object?>[warehouseId, warehouseId]);
+    }
+    if (productIds.isNotEmpty) {
+      final list = productIds.toList(growable: false);
+      final placeholders = List<String>.filled(list.length, '?').join(', ');
+      extraClauses.write(' AND l.product_id IN ($placeholders)');
+      args.addAll(list);
+    }
+
+    return executor.rawQuery('''
       SELECT
         m.id AS movement_id,
         m.movement_type,
         m.direction,
+        m.warehouse_id,
+        m.target_warehouse_id,
+        COALESCE(w_src.name, 'المخزن الرئيسي') AS warehouse_name,
+        w_dst.name AS target_warehouse_name,
         m.occurred_at,
         m.description AS movement_description,
         m.document_number,
@@ -151,39 +266,48 @@ class ReportsDao {
         l.line_description,
         p.name AS product_name,
         u.name AS unit_name,
-        usr.display_name AS operator_name,
-        d.file_path AS attachment_relative_path
+        usr.display_name AS operator_name
       FROM ${DbTables.stockMovements} m
       INNER JOIN ${DbTables.stockMovementLines} l ON l.movement_id = m.id
       INNER JOIN ${DbTables.products} p ON p.id = l.product_id
       INNER JOIN ${DbTables.units} u ON u.id = p.unit_id
       INNER JOIN ${DbTables.users} usr ON usr.id = m.created_by
-      LEFT JOIN ${DbTables.documents} d ON d.id = (
-        SELECT d4.id
-        FROM ${DbTables.documents} d4
-        WHERE d4.stock_movement_id = m.id
-        ORDER BY d4.id ASC
-        LIMIT 1
-      )
+      LEFT JOIN ${DbTables.warehouses} w_src ON w_src.id = m.warehouse_id
+      LEFT JOIN ${DbTables.warehouses} w_dst ON w_dst.id = m.target_warehouse_id
       WHERE m.status IN ('posted', 'reversed')
         AND m.movement_type != 'sale'
         AND m.occurred_at >= ?
-        AND m.occurred_at <= ?
+        AND m.occurred_at <= ?$extraClauses
       ORDER BY m.occurred_at ASC, m.id ASC, l.id ASC
-      ''',
-      <Object?>[startInclusive, endInclusive],
-    );
+      ''', args);
   }
 
-  /// Fetches daily `sale` stock movements aggregated per `(product_id, created_by)`.
+  /// Fetches `sale` stock movements aggregated per `(product_id, created_by)`
+  /// for `[startInclusive, endInclusive]`, optionally scoped by [warehouseId]
+  /// and [productIds].
   Future<List<Map<String, Object?>>> queryAggregatedSaleMovementsForDay({
     required String startInclusive,
     required String endInclusive,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
-    return executor.rawQuery(
-      '''
+    final args = <Object?>[startInclusive, endInclusive];
+    final extraClauses = StringBuffer();
+
+    if (warehouseId != null) {
+      extraClauses.write(' AND m.warehouse_id = ?');
+      args.add(warehouseId);
+    }
+    if (productIds.isNotEmpty) {
+      final list = productIds.toList(growable: false);
+      final placeholders = List<String>.filled(list.length, '?').join(', ');
+      extraClauses.write(' AND l.product_id IN ($placeholders)');
+      args.addAll(list);
+    }
+
+    return executor.rawQuery('''
       SELECT
         l.product_id,
         p.name AS product_name,
@@ -200,11 +324,93 @@ class ReportsDao {
       WHERE m.status IN ('posted', 'reversed')
         AND m.movement_type = 'sale'
         AND m.occurred_at >= ?
-        AND m.occurred_at <= ?
+        AND m.occurred_at <= ?$extraClauses
       GROUP BY l.product_id, m.created_by
       ORDER BY p.name ASC, usr.display_name ASC
-      ''',
-      <Object?>[startInclusive, endInclusive],
-    );
+      ''', args);
+  }
+
+  /// Computes exact remaining stock balances up to and including [endInclusive]
+  /// for [targetProductIds] (or active saleable products when [targetProductIds]
+  /// is empty) in [warehouseId] (or across all warehouses when null).
+  Future<List<Map<String, Object?>>> queryEndingStockBalancesAsOf({
+    required String endInclusive,
+    int? warehouseId,
+    Set<int> targetProductIds = const <int>{},
+    bool includeConsumablesWhenUnfiltered = false,
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final args = <Object?>[];
+
+    final String sumExpr;
+    if (warehouseId != null) {
+      sumExpr = '''
+        COALESCE(
+          SUM(
+            CASE
+              WHEN m.id IS NULL THEN 0
+              WHEN m.warehouse_id = ? AND m.direction = 'in' THEN l.quantity
+              WHEN m.warehouse_id = ? AND m.direction = 'out' THEN -l.quantity
+              WHEN m.target_warehouse_id = ? AND m.direction = 'out' THEN l.quantity
+              WHEN m.target_warehouse_id = ? AND m.direction = 'in' THEN -l.quantity
+              ELSE 0
+            END
+          ),
+          0
+        )
+      ''';
+      args.addAll(<Object?>[
+        warehouseId,
+        warehouseId,
+        warehouseId,
+        warehouseId,
+      ]);
+    } else {
+      sumExpr = '''
+        COALESCE(
+          SUM(
+            CASE
+              WHEN m.id IS NULL THEN 0
+              WHEN m.target_warehouse_id IS NOT NULL THEN 0
+              WHEN m.direction = 'in' THEN l.quantity
+              ELSE -l.quantity
+            END
+          ),
+          0
+        )
+      ''';
+    }
+
+    args.add(endInclusive);
+
+    final String whereSql;
+    if (targetProductIds.isNotEmpty) {
+      final list = targetProductIds.toList(growable: false);
+      final placeholders = List<String>.filled(list.length, '?').join(', ');
+      whereSql = 'WHERE p.id IN ($placeholders)';
+      args.addAll(list);
+    } else if (includeConsumablesWhenUnfiltered) {
+      whereSql = 'WHERE p.is_active = 1';
+    } else {
+      whereSql = "WHERE p.is_active = 1 AND p.product_type = 'saleable'";
+    }
+
+    return executor.rawQuery('''
+      SELECT
+        p.id AS product_id,
+        p.name AS product_name,
+        u.name AS unit_name,
+        $sumExpr AS balance_scaled
+      FROM ${DbTables.products} p
+      INNER JOIN ${DbTables.units} u ON u.id = p.unit_id
+      LEFT JOIN ${DbTables.stockMovementLines} l ON l.product_id = p.id
+      LEFT JOIN ${DbTables.stockMovements} m ON m.id = l.movement_id
+        AND m.status IN ('posted', 'reversed')
+        AND m.occurred_at <= ?
+      $whereSql
+      GROUP BY p.id, p.name, u.name
+      ORDER BY p.name ASC
+      ''', args);
   }
 }

@@ -2,40 +2,205 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stock_sales_management_system/core/di/core_providers.dart';
+import 'package:stock_sales_management_system/core/di/inventory_providers.dart';
+import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 import 'package:stock_sales_management_system/core/di/reports_providers.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/warehouse.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/providers/inventory_providers.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/entities/product.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/entities/product_filter.dart';
 
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
 import '../../domain/entities/report_type.dart';
 
-/// UI state for [ReportsScreen] holding the selected date, report type,
-/// loaded report snapshot, and PDF export progress.
+Duration? _noRetry(int retryCount, Object error) => null;
+
+DateTime _normalizeDay(DateTime date) =>
+    DateTime(date.year, date.month, date.day);
+
+/// Persistent filter state for [ReportsScreen], separated from
+/// [reportsControllerProvider] so background data updates never reset the
+/// user's chosen date range, warehouse, or selected products.
+class ReportsFilterState {
+  const ReportsFilterState({
+    required this.fromDate,
+    required this.toDate,
+    required this.selectedType,
+    this.warehouseId,
+    this.productIds = const <int>{},
+    this.useDefaultInventoryWarehouse = true,
+  });
+
+  final DateTime fromDate;
+  final DateTime toDate;
+  final ReportType selectedType;
+  final int? warehouseId;
+  final Set<int> productIds;
+  final bool useDefaultInventoryWarehouse;
+
+  bool get isSingleDay =>
+      fromDate.year == toDate.year &&
+      fromDate.month == toDate.month &&
+      fromDate.day == toDate.day;
+
+  ReportsFilterState copyWith({
+    DateTime? fromDate,
+    DateTime? toDate,
+    ReportType? selectedType,
+    int? warehouseId,
+    bool clearWarehouseId = false,
+    Set<int>? productIds,
+    bool? useDefaultInventoryWarehouse,
+  }) {
+    return ReportsFilterState(
+      fromDate: fromDate ?? this.fromDate,
+      toDate: toDate ?? this.toDate,
+      selectedType: selectedType ?? this.selectedType,
+      warehouseId: clearWarehouseId ? null : (warehouseId ?? this.warehouseId),
+      productIds: productIds ?? this.productIds,
+      useDefaultInventoryWarehouse:
+          useDefaultInventoryWarehouse ?? this.useDefaultInventoryWarehouse,
+    );
+  }
+}
+
+class ReportFilterNotifier extends Notifier<ReportsFilterState> {
+  @override
+  ReportsFilterState build() {
+    final now = ref.read(clockProvider).now();
+    final today = _normalizeDay(now);
+    return ReportsFilterState(
+      fromDate: today,
+      toDate: today,
+      selectedType: ReportType.dailyFinancial,
+    );
+  }
+
+  void setSingleDate(DateTime date) {
+    final normalized = _normalizeDay(date);
+    state = state.copyWith(fromDate: normalized, toDate: normalized);
+  }
+
+  void setFromDate(DateTime date) {
+    final normalized = _normalizeDay(date);
+    final adjustedTo = normalized.isAfter(state.toDate)
+        ? normalized
+        : state.toDate;
+    state = state.copyWith(fromDate: normalized, toDate: adjustedTo);
+  }
+
+  void setToDate(DateTime date) {
+    final normalized = _normalizeDay(date);
+    final adjustedFrom = normalized.isBefore(state.fromDate)
+        ? normalized
+        : state.fromDate;
+    state = state.copyWith(fromDate: adjustedFrom, toDate: normalized);
+  }
+
+  void setDateRange(DateTime fromDate, DateTime toDate) {
+    final normFrom = _normalizeDay(fromDate);
+    final normTo = _normalizeDay(toDate);
+    if (normFrom.isAfter(normTo)) {
+      state = state.copyWith(fromDate: normTo, toDate: normFrom);
+    } else {
+      state = state.copyWith(fromDate: normFrom, toDate: normTo);
+    }
+  }
+
+  void setReportType(ReportType type) {
+    state = state.copyWith(selectedType: type);
+  }
+
+  void setWarehouseId(int? warehouseId) {
+    state = state.copyWith(
+      warehouseId: warehouseId,
+      clearWarehouseId: warehouseId == null,
+      useDefaultInventoryWarehouse: false,
+    );
+  }
+
+  void setProductIds(Set<int> productIds) {
+    state = state.copyWith(productIds: Set<int>.unmodifiable(productIds));
+  }
+
+  void clearProductIds() {
+    state = state.copyWith(productIds: const <int>{});
+  }
+}
+
+final reportFilterProvider =
+    NotifierProvider<ReportFilterNotifier, ReportsFilterState>(
+      ReportFilterNotifier.new,
+    );
+
+/// Loads active warehouses for the report warehouse selector.
+final reportsWarehousesProvider = FutureProvider<List<Warehouse>>((ref) async {
+  ref.watch(warehousesVersionProvider);
+  final getWarehouses = await ref.watch(getWarehousesUseCaseProvider.future);
+  return getWarehouses(isActive: true);
+}, retry: _noRetry);
+
+/// Loads active products for the report product multi-select filter.
+final reportsFilterProductsProvider = FutureProvider<List<Product>>((
+  ref,
+) async {
+  ref.watch(catalogVersionProvider);
+  final getProducts = await ref.watch(getProductsUseCaseProvider.future);
+  return getProducts(const ProductFilter(isActive: true));
+}, retry: _noRetry);
+
+/// UI state for [ReportsScreen] holding the active filter, loaded report
+/// snapshot, and PDF export progress.
 class ReportsViewState {
   const ReportsViewState({
-    required this.selectedDate,
+    required this.fromDate,
+    required this.toDate,
     required this.selectedType,
+    this.warehouseId,
+    this.statsWarehouseId,
+    this.productIds = const <int>{},
     this.financialReport,
     this.inventoryReport,
     this.isExporting = false,
   });
 
-  final DateTime selectedDate;
+  final DateTime fromDate;
+  final DateTime toDate;
   final ReportType selectedType;
+  final int? warehouseId;
+  final int? statsWarehouseId;
+  final Set<int> productIds;
   final DailyFinancialReport? financialReport;
   final DailyInventoryReport? inventoryReport;
   final bool isExporting;
 
+  DateTime get selectedDate => fromDate;
+
+  bool get isSingleDay =>
+      fromDate.year == toDate.year &&
+      fromDate.month == toDate.month &&
+      fromDate.day == toDate.day;
+
   ReportsViewState copyWith({
-    DateTime? selectedDate,
+    DateTime? fromDate,
+    DateTime? toDate,
     ReportType? selectedType,
+    int? warehouseId,
+    int? statsWarehouseId,
+    Set<int>? productIds,
     DailyFinancialReport? financialReport,
     DailyInventoryReport? inventoryReport,
     bool? isExporting,
     bool clearReports = false,
   }) {
     return ReportsViewState(
-      selectedDate: selectedDate ?? this.selectedDate,
+      fromDate: fromDate ?? this.fromDate,
+      toDate: toDate ?? this.toDate,
       selectedType: selectedType ?? this.selectedType,
+      warehouseId: warehouseId ?? this.warehouseId,
+      statsWarehouseId: statsWarehouseId ?? this.statsWarehouseId,
+      productIds: productIds ?? this.productIds,
       financialReport: clearReports
           ? null
           : (financialReport ?? this.financialReport),
@@ -59,75 +224,111 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
     ref.watch(cashboxVersionProvider);
     ref.watch(salesVersionProvider);
     ref.watch(settingsVersionProvider);
-    final now = ref.read(clockProvider).now();
-    final initialDate = DateTime(now.year, now.month, now.day);
+    ref.watch(warehousesVersionProvider);
+    ref.watch(catalogVersionProvider);
+
+    final filter = ref.watch(reportFilterProvider);
+    final inventoryDefaultWarehouseId = ref.watch(
+      selectedInventoryWarehouseIdProvider,
+    );
+
+    final resolvedStatsWarehouseId = filter.useDefaultInventoryWarehouse
+        ? inventoryDefaultWarehouseId
+        : filter.warehouseId;
+
     return _loadReport(
-      selectedDate: initialDate,
-      selectedType: ReportType.dailyFinancial,
+      filter: filter,
+      statsWarehouseId: resolvedStatsWarehouseId,
     );
   }
 
   Future<ReportsViewState> _loadReport({
-    required DateTime selectedDate,
-    required ReportType selectedType,
+    required ReportsFilterState filter,
+    required int? statsWarehouseId,
   }) async {
-    switch (selectedType) {
+    switch (filter.selectedType) {
       case ReportType.dailyFinancial:
         final useCase = await ref.read(
           getDailyFinancialReportUseCaseProvider.future,
         );
-        final report = await useCase(selectedDate);
+        final report = await useCase(
+          filter.fromDate,
+          toDate: filter.toDate,
+          productIds: filter.productIds,
+          statsWarehouseId: statsWarehouseId,
+        );
         return ReportsViewState(
-          selectedDate: selectedDate,
-          selectedType: selectedType,
+          fromDate: filter.fromDate,
+          toDate: filter.toDate,
+          selectedType: filter.selectedType,
+          warehouseId: filter.warehouseId,
+          statsWarehouseId: statsWarehouseId,
+          productIds: filter.productIds,
           financialReport: report,
         );
       case ReportType.dailyInventory:
         final useCase = await ref.read(
           getDailyInventoryReportUseCaseProvider.future,
         );
-        final report = await useCase(selectedDate);
+        final report = await useCase(
+          filter.fromDate,
+          toDate: filter.toDate,
+          warehouseId: filter.warehouseId,
+          productIds: filter.productIds,
+        );
         return ReportsViewState(
-          selectedDate: selectedDate,
-          selectedType: selectedType,
+          fromDate: filter.fromDate,
+          toDate: filter.toDate,
+          selectedType: filter.selectedType,
+          warehouseId: filter.warehouseId,
+          statsWarehouseId: statsWarehouseId,
+          productIds: filter.productIds,
           inventoryReport: report,
         );
     }
   }
 
   Future<void> setDate(DateTime date) async {
-    final normalized = DateTime(date.year, date.month, date.day);
-    final current = state.value;
-    final type = current?.selectedType ?? ReportType.dailyFinancial;
-    state = const AsyncLoading<ReportsViewState>();
-    state = await AsyncValue.guard(
-      () => _loadReport(selectedDate: normalized, selectedType: type),
-    );
+    ref.read(reportFilterProvider.notifier).setSingleDate(date);
+  }
+
+  Future<void> setFromDate(DateTime date) async {
+    ref.read(reportFilterProvider.notifier).setFromDate(date);
+  }
+
+  Future<void> setToDate(DateTime date) async {
+    ref.read(reportFilterProvider.notifier).setToDate(date);
+  }
+
+  Future<void> setDateRange(DateTime fromDate, DateTime toDate) async {
+    ref.read(reportFilterProvider.notifier).setDateRange(fromDate, toDate);
   }
 
   Future<void> setReportType(ReportType type) async {
-    final current = state.value;
-    final date = current?.selectedDate ?? ref.read(clockProvider).now();
-    state = const AsyncLoading<ReportsViewState>();
-    state = await AsyncValue.guard(
-      () => _loadReport(selectedDate: date, selectedType: type),
-    );
+    ref.read(reportFilterProvider.notifier).setReportType(type);
+  }
+
+  Future<void> setWarehouseId(int? warehouseId) async {
+    ref.read(reportFilterProvider.notifier).setWarehouseId(warehouseId);
+  }
+
+  Future<void> setProductIds(Set<int> productIds) async {
+    ref.read(reportFilterProvider.notifier).setProductIds(productIds);
+  }
+
+  Future<void> clearProductIds() async {
+    ref.read(reportFilterProvider.notifier).clearProductIds();
   }
 
   Future<void> refreshReport() async {
-    final current = state.value;
-    final date = current?.selectedDate ?? ref.read(clockProvider).now();
-    final type = current?.selectedType ?? ReportType.dailyFinancial;
-    state = const AsyncLoading<ReportsViewState>();
-    state = await AsyncValue.guard(
-      () => _loadReport(selectedDate: date, selectedType: type),
-    );
+    ref.invalidateSelf();
+    await future;
   }
 
   Future<Uint8List> buildPreviewPdfBytes() async {
-    final current = state.value;
-    if (current == null || current.isExporting) {
-      throw StateError('Report is not loaded');
+    final current = state.value ?? await future;
+    if (current.isExporting) {
+      throw StateError('Export already in progress');
     }
 
     state = AsyncData<ReportsViewState>(current.copyWith(isExporting: true));
@@ -136,7 +337,13 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
         exportReportPdfUseCaseProvider.future,
       );
       return await exportUseCase(
-        date: current.selectedDate,
+        date: current.fromDate,
+        toDate: current.toDate,
+        warehouseId: current.selectedType == ReportType.dailyInventory
+            ? current.warehouseId
+            : null,
+        productIds: current.productIds,
+        statsWarehouseId: current.statsWarehouseId,
         type: current.selectedType,
         share: false,
       );
@@ -151,8 +358,8 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
   }
 
   Future<void> exportPdf() async {
-    final current = state.value;
-    if (current == null || current.isExporting) return;
+    final current = state.value ?? await future;
+    if (current.isExporting) return;
 
     state = AsyncData<ReportsViewState>(current.copyWith(isExporting: true));
     try {
@@ -160,7 +367,13 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
         exportReportPdfUseCaseProvider.future,
       );
       await exportUseCase(
-        date: current.selectedDate,
+        date: current.fromDate,
+        toDate: current.toDate,
+        warehouseId: current.selectedType == ReportType.dailyInventory
+            ? current.warehouseId
+            : null,
+        productIds: current.productIds,
+        statsWarehouseId: current.statsWarehouseId,
         type: current.selectedType,
         share: true,
       );
