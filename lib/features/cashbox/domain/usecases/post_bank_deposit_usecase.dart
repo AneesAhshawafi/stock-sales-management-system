@@ -23,6 +23,7 @@ class PostBankDepositUseCase {
     DateTime? occurredAt,
     String? description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     bool adoptZeroOpeningIfMissing = false,
     int? createdByUserId,
     TransactionContext? tx,
@@ -42,6 +43,11 @@ class PostBankDepositUseCase {
     final resolvedUserId =
         createdByUserId ?? await _repository.getActiveUserId(tx: tx);
     final trimmedDescription = description?.trim();
+    final effectiveDrafts = documentDrafts.isNotEmpty
+        ? documentDrafts
+        : (documentDraft != null
+              ? <PendingDocumentDraft>[documentDraft]
+              : const <PendingDocumentDraft>[]);
 
     return _repository.postBankDeposit(
       amount: amount,
@@ -49,7 +55,8 @@ class PostBankDepositUseCase {
       description: (trimmedDescription == null || trimmedDescription.isEmpty)
           ? null
           : trimmedDescription,
-      documentDraft: documentDraft,
+      documentDraft: effectiveDrafts.isEmpty ? null : effectiveDrafts.first,
+      documentDrafts: effectiveDrafts,
       adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
       createdByUserId: resolvedUserId,
       tx: tx,

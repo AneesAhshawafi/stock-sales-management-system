@@ -23,6 +23,7 @@ class PostCashExpenseUseCase {
     required String description,
     DateTime? occurredAt,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     bool adoptZeroOpeningIfMissing = false,
     int? createdByUserId,
     TransactionContext? tx,
@@ -49,11 +50,18 @@ class PostCashExpenseUseCase {
     final resolvedUserId =
         createdByUserId ?? await _repository.getActiveUserId(tx: tx);
 
+    final effectiveDrafts = documentDrafts.isNotEmpty
+        ? documentDrafts
+        : (documentDraft != null
+              ? <PendingDocumentDraft>[documentDraft]
+              : const <PendingDocumentDraft>[]);
+
     return _repository.postExpense(
       amount: amount,
       occurredAt: occurredAt ?? _clock.now(),
       description: trimmedDescription,
-      documentDraft: documentDraft,
+      documentDraft: effectiveDrafts.isEmpty ? null : effectiveDrafts.first,
+      documentDrafts: effectiveDrafts,
       adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
       createdByUserId: resolvedUserId,
       tx: tx,

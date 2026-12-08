@@ -10,6 +10,7 @@ import 'package:stock_sales_management_system/features/cashbox/presentation/cash
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/bank_deposit_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_expense_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_opening_screen.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_transaction_details_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cashbox_screen.dart';
 import 'package:stock_sales_management_system/features/home/presentation/screens/home_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/inventory_routes.dart';
@@ -302,34 +303,63 @@ GoRouter createAppRouter({
         path: CashboxRoutes.opening,
         name: CashboxRoutes.openingName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const CashOpeningScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CashOpeningScreen(editTransactionId: editId),
+          );
+        },
       ),
       GoRoute(
         path: CashboxRoutes.newExpense,
         name: CashboxRoutes.newExpenseName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const CashExpenseScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CashExpenseScreen(editTransactionId: editId),
+          );
+        },
       ),
       GoRoute(
         path: CashboxRoutes.newBankDeposit,
         name: CashboxRoutes.newBankDepositName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const BankDepositScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: BankDepositScreen(editTransactionId: editId),
+          );
+        },
+      ),
+      GoRoute(
+        path: CashboxRoutes.transactionDetailsPattern,
+        name: CashboxRoutes.transactionDetailsName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) {
+          final parsedId = int.tryParse(state.pathParameters['id'] ?? '') ?? -1;
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CashTransactionDetailsScreen(transactionId: parsedId),
+          );
+        },
       ),
       GoRoute(
         path: SalesRoutes.newSale,

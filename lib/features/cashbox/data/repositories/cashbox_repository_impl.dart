@@ -15,6 +15,7 @@ import 'package:stock_sales_management_system/features/documents/domain/usecases
 
 import '../../domain/entities/cash_direction.dart';
 import '../../domain/entities/cash_ledger_entry.dart';
+import '../../domain/entities/cash_outflow_batch_item_input.dart';
 import '../../domain/entities/cash_transaction_status.dart';
 import '../../domain/entities/cash_transaction_type.dart';
 import '../../domain/entities/cashbox_validation_messages.dart';
@@ -149,6 +150,7 @@ class CashboxRepositoryImpl implements CashboxRepository {
     required DateTime occurredAt,
     required String description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
@@ -171,7 +173,57 @@ class CashboxRepositoryImpl implements CashboxRepository {
       amount: amount,
       occurredAt: occurredAt,
       description: trimmedDescription,
-      documentDraft: documentDraft,
+      documentDrafts: _mergeDrafts(
+        single: documentDraft,
+        multiple: documentDrafts,
+      ),
+      adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+      createdByUserId: createdByUserId,
+      tx: tx,
+    );
+  }
+
+  @override
+  Future<List<CashLedgerEntry>> postExpenseBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) {
+    if (items.isEmpty) {
+      throw const ValidationFailure(
+        message: 'أضف عملية مصروف واحدة على الأقل.',
+        code: 'empty_cash_batch',
+      );
+    }
+    final normalized = <CashOutflowBatchItemInput>[];
+    for (final item in items) {
+      if (!item.amount.isPositive) {
+        throw const InvalidAmountFailure(
+          message: AppErrorMessages.amountMustBePositive,
+        );
+      }
+      final trimmedDesc = item.description?.trim() ?? '';
+      if (trimmedDesc.isEmpty) {
+        throw const ValidationFailure(
+          message: CashboxValidationMessages.emptyExpenseDescription,
+          code: 'empty_expense_description',
+        );
+      }
+      normalized.add(
+        CashOutflowBatchItemInput(
+          amount: item.amount,
+          description: trimmedDesc,
+          documentDrafts: item.documentDrafts,
+        ),
+      );
+    }
+
+    return _postOutflowBatch(
+      transactionType: CashTransactionType.expense,
+      items: normalized,
+      occurredAt: occurredAt,
       adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
       createdByUserId: createdByUserId,
       tx: tx,
@@ -184,6 +236,7 @@ class CashboxRepositoryImpl implements CashboxRepository {
     required DateTime occurredAt,
     String? description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
@@ -199,7 +252,50 @@ class CashboxRepositoryImpl implements CashboxRepository {
       amount: amount,
       occurredAt: occurredAt,
       description: _normalizeOptionalText(description),
-      documentDraft: documentDraft,
+      documentDrafts: _mergeDrafts(
+        single: documentDraft,
+        multiple: documentDrafts,
+      ),
+      adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+      createdByUserId: createdByUserId,
+      tx: tx,
+    );
+  }
+
+  @override
+  Future<List<CashLedgerEntry>> postBankDepositBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) {
+    if (items.isEmpty) {
+      throw const ValidationFailure(
+        message: 'أضف عملية إيداع واحدة على الأقل.',
+        code: 'empty_cash_batch',
+      );
+    }
+    final normalized = <CashOutflowBatchItemInput>[];
+    for (final item in items) {
+      if (!item.amount.isPositive) {
+        throw const InvalidAmountFailure(
+          message: AppErrorMessages.amountMustBePositive,
+        );
+      }
+      normalized.add(
+        CashOutflowBatchItemInput(
+          amount: item.amount,
+          description: _normalizeOptionalText(item.description),
+          documentDrafts: item.documentDrafts,
+        ),
+      );
+    }
+
+    return _postOutflowBatch(
+      transactionType: CashTransactionType.bankDeposit,
+      items: normalized,
+      occurredAt: occurredAt,
       adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
       createdByUserId: createdByUserId,
       tx: tx,
@@ -211,7 +307,32 @@ class CashboxRepositoryImpl implements CashboxRepository {
     required Money amount,
     required DateTime occurredAt,
     required String? description,
-    required PendingDocumentDraft? documentDraft,
+    required List<PendingDocumentDraft> documentDrafts,
+    required bool adoptZeroOpeningIfMissing,
+    required int? createdByUserId,
+    required TransactionContext? tx,
+  }) async {
+    final results = await _postOutflowBatch(
+      transactionType: transactionType,
+      items: <CashOutflowBatchItemInput>[
+        CashOutflowBatchItemInput(
+          amount: amount,
+          description: description,
+          documentDrafts: documentDrafts,
+        ),
+      ],
+      occurredAt: occurredAt,
+      adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+      createdByUserId: createdByUserId,
+      tx: tx,
+    );
+    return results.single;
+  }
+
+  Future<List<CashLedgerEntry>> _postOutflowBatch({
+    required CashTransactionType transactionType,
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
     required bool adoptZeroOpeningIfMissing,
     required int? createdByUserId,
     required TransactionContext? tx,
@@ -237,64 +358,318 @@ class CashboxRepositoryImpl implements CashboxRepository {
         tx: innerTx,
       );
 
-      final balances = await _computeInsertionBalancesAndValidate(
-        direction: CashDirection.outDirection,
-        amount: amount,
-        occurredAtIso: occurredAtIso,
-        tx: innerTx,
-      );
-
-      final int insertedId;
+      final createdEntries = <CashLedgerEntry>[];
+      final writtenPaths = <String>[];
       try {
-        insertedId = await _dao.insertTransaction(
-          transactionTypeDbValue: transactionType.dbValue,
-          directionDbValue: CashDirection.outDirection.dbValue,
-          occurredAtIso: occurredAtIso,
+        for (final item in items) {
+          final balances = await _computeInsertionBalancesAndValidate(
+            direction: CashDirection.outDirection,
+            amount: item.amount,
+            occurredAtIso: occurredAtIso,
+            tx: innerTx,
+          );
+
+          final int insertedId;
+          try {
+            insertedId = await _dao.insertTransaction(
+              transactionTypeDbValue: transactionType.dbValue,
+              directionDbValue: CashDirection.outDirection.dbValue,
+              occurredAtIso: occurredAtIso,
+              amountMinor: item.amount.minorAmount,
+              description: item.description,
+              saleId: null,
+              reversedId: null,
+              balanceBeforeMinor: balances.balanceBefore.minorAmount,
+              balanceAfterMinor: balances.balanceAfter.minorAmount,
+              createdByUserId: user.id,
+              statusDbValue: CashTransactionStatus.posted.dbValue,
+              createdAtIso: createdAtIso,
+              tx: innerTx,
+            );
+          } on DatabaseException catch (error) {
+            throw _translateDbException(error);
+          }
+
+          final attachments = await _commitDocumentDrafts(
+            sourceId: insertedId,
+            drafts: item.documentDrafts,
+            tx: innerTx,
+          );
+          for (final doc in attachments) {
+            writtenPaths.add(doc.relativePath);
+          }
+
+          createdEntries.add(
+            _buildEntryFromInserted(
+              id: insertedId,
+              transactionType: transactionType,
+              direction: CashDirection.outDirection,
+              occurredAt: IsoDate.parseTimestamp(occurredAtIso),
+              amount: item.amount,
+              description: item.description,
+              saleId: null,
+              reversedId: null,
+              balanceBefore: balances.balanceBefore,
+              balanceAfter: balances.balanceAfter,
+              createdByUserId: user.id,
+              createdByDisplayName: user.displayName,
+              status: CashTransactionStatus.posted,
+              createdAt: IsoDate.parseTimestamp(createdAtIso),
+              attachment: attachments.isEmpty ? null : attachments.first,
+              attachments: attachments,
+            ),
+          );
+        }
+      } catch (_) {
+        if (writtenPaths.isNotEmpty && _documentsRepository != null) {
+          await _documentsRepository.cleanupCommittedFiles(writtenPaths);
+        }
+        rethrow;
+      }
+
+      return createdEntries;
+    });
+  }
+
+  @override
+  Future<CashLedgerEntry?> getCashTransactionDetails(
+    int transactionId, {
+    TransactionContext? tx,
+  }) async {
+    if (transactionId <= 0) {
+      throw const NotFoundFailure();
+    }
+    final row = await _dao.getRowById(transactionId, tx: tx);
+    if (row == null) {
+      return null;
+    }
+
+    final timeline = await _dao.queryPostedTimeline(tx: tx);
+    var beforeMinor = row['balance_before_minor']! as int;
+    var afterMinor = row['balance_after_minor']! as int;
+    var runningMinor = 0;
+    for (final item in timeline) {
+      final itemId = item['id']! as int;
+      final itemDir = CashDirection.fromDbValue(item['direction']! as String);
+      final itemAmount = item['amount_minor']! as int;
+      final itemBefore = runningMinor;
+      final itemAfter =
+          itemBefore +
+          (itemDir == CashDirection.inDirection ? itemAmount : -itemAmount);
+      runningMinor = itemAfter;
+      if (itemId == transactionId) {
+        beforeMinor = itemBefore;
+        afterMinor = itemAfter;
+        break;
+      }
+    }
+
+    var entry = _mapRow(
+      row,
+      balanceBefore: Money(beforeMinor),
+      balanceAfter: Money(afterMinor),
+    );
+    if (_documentsRepository != null) {
+      final docs = await _documentsRepository.listBySource(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceId: transactionId,
+        tx: tx,
+      );
+      entry = entry.copyWith(
+        attachment: docs.isEmpty ? null : docs.first,
+        clearAttachment: docs.isEmpty,
+        attachments: docs,
+      );
+    } else if (entry.attachment != null) {
+      entry = entry.copyWith(
+        attachments: <DocumentAttachment>[entry.attachment!],
+      );
+    }
+    return entry;
+  }
+
+  @override
+  Future<CashLedgerEntry> updateCashTransaction({
+    required int transactionId,
+    required Money amount,
+    required DateTime occurredAt,
+    String? description,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    TransactionContext? tx,
+  }) async {
+    if (transactionId <= 0) {
+      throw const NotFoundFailure();
+    }
+
+    final result = await _runInTx(tx, (innerTx) async {
+      final originalRow = await _dao.getRowById(transactionId, tx: innerTx);
+      if (originalRow == null) {
+        throw const NotFoundFailure();
+      }
+      final status = CashTransactionStatus.fromDbValue(
+        originalRow['status']! as String,
+      );
+      if (status != CashTransactionStatus.posted) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تعديل حركة معكوسة أو مسودة.',
+          code: 'cannot_edit_non_posted_cash',
+        );
+      }
+      final txType = CashTransactionType.fromDbValue(
+        originalRow['transaction_type']! as String,
+      );
+      if (txType == CashTransactionType.correction ||
+          txType == CashTransactionType.sale) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تعديل قيود المبيعات أو التصحيح مباشرة.',
+          code: 'cannot_edit_cash_type',
+        );
+      }
+
+      if (txType == CashTransactionType.opening) {
+        if (!amount.isNonNegative) {
+          throw const InvalidAmountFailure(
+            message: AppErrorMessages.amountMustBeNonNegative,
+          );
+        }
+      } else {
+        if (!amount.isPositive) {
+          throw const InvalidAmountFailure(
+            message: AppErrorMessages.amountMustBePositive,
+          );
+        }
+      }
+
+      final normalizedDesc = _normalizeOptionalText(description);
+      if (txType == CashTransactionType.expense && normalizedDesc == null) {
+        throw const ValidationFailure(
+          message: CashboxValidationMessages.emptyExpenseDescription,
+          code: 'empty_expense_description',
+        );
+      }
+
+      final originalDirection = CashDirection.fromDbValue(
+        originalRow['direction']! as String,
+      );
+      final newOccurredAtIso = IsoDate.formatTimestamp(occurredAt);
+
+      // Re-simulate the ENTIRE posted chronological timeline with the edited
+      // transaction replaced in place.
+      final timeline = await _dao.queryPostedTimeline(tx: innerTx);
+      final simulated =
+          <
+            ({
+              int id,
+              String occurredAtIso,
+              CashDirection direction,
+              int amountMinor,
+            })
+          >[];
+      for (final row in timeline) {
+        final id = row['id']! as int;
+        if (id == transactionId) {
+          simulated.add((
+            id: id,
+            occurredAtIso: newOccurredAtIso,
+            direction: originalDirection,
+            amountMinor: amount.minorAmount,
+          ));
+        } else {
+          simulated.add((
+            id: id,
+            occurredAtIso: row['occurred_at']! as String,
+            direction: CashDirection.fromDbValue(row['direction']! as String),
+            amountMinor: row['amount_minor']! as int,
+          ));
+        }
+      }
+
+      simulated.sort((a, b) {
+        final cmp = a.occurredAtIso.compareTo(b.occurredAtIso);
+        if (cmp != 0) return cmp;
+        return a.id.compareTo(b.id);
+      });
+
+      var runningMinor = 0;
+      var updatedBeforeMinor = 0;
+      var updatedAfterMinor = 0;
+      for (final item in simulated) {
+        final beforeMinor = runningMinor;
+        final signedDelta = item.direction == CashDirection.inDirection
+            ? item.amountMinor
+            : -item.amountMinor;
+        final afterMinor = beforeMinor + signedDelta;
+        runningMinor = afterMinor;
+        if (item.id == transactionId) {
+          updatedBeforeMinor = beforeMinor;
+          updatedAfterMinor = afterMinor;
+        }
+        if (afterMinor < 0) {
+          final safeAvailable = math.max(0, beforeMinor);
+          throw InsufficientCashFailure(
+            availableBalance: Money(safeAvailable),
+            requestedAmount: amount,
+            occurredAt: occurredAt,
+          );
+        }
+      }
+
+      try {
+        final updatedCount = await _dao.updateTransaction(
+          id: transactionId,
+          occurredAtIso: newOccurredAtIso,
           amountMinor: amount.minorAmount,
-          description: description,
-          saleId: null,
-          reversedId: null,
-          balanceBeforeMinor: balances.balanceBefore.minorAmount,
-          balanceAfterMinor: balances.balanceAfter.minorAmount,
-          createdByUserId: user.id,
-          statusDbValue: CashTransactionStatus.posted.dbValue,
-          createdAtIso: createdAtIso,
+          description: normalizedDesc,
+          balanceBeforeMinor: updatedBeforeMinor,
+          balanceAfterMinor: updatedAfterMinor,
           tx: innerTx,
         );
+        if (updatedCount != 1) {
+          throw const ValidationFailure(
+            message: 'لا يمكن تعديل حركة معكوسة أو مسودة.',
+            code: 'cannot_edit_non_posted_cash',
+          );
+        }
       } on DatabaseException catch (error) {
         throw _translateDbException(error);
       }
 
-      // Commit the attachment last inside the transaction so any validation or
-      // SQL failure prevents permanent disk writes, and any document storage
-      // failure rolls back the SQLite insert cleanly.
-      final DocumentAttachment? committedAttachment = documentDraft == null
-          ? null
-          : await _commitPendingDocumentUseCase(
-              sourceType: DocumentSourceType.cashTransaction,
-              sourceId: insertedId,
-              draft: documentDraft,
-              tx: innerTx,
-            );
+      var deletedPaths = const <String>[];
+      if (removedDocumentIds.isNotEmpty && _documentsRepository != null) {
+        deletedPaths = await _documentsRepository.deleteByIdsForSource(
+          sourceType: DocumentSourceType.cashTransaction,
+          sourceId: transactionId,
+          documentIds: removedDocumentIds,
+          tx: innerTx,
+        );
+      }
 
-      return _buildEntryFromInserted(
-        id: insertedId,
-        transactionType: transactionType,
-        direction: CashDirection.outDirection,
-        occurredAt: IsoDate.parseTimestamp(occurredAtIso),
-        amount: amount,
-        description: description,
-        saleId: null,
-        reversedId: null,
-        balanceBefore: balances.balanceBefore,
-        balanceAfter: balances.balanceAfter,
-        createdByUserId: user.id,
-        createdByDisplayName: user.displayName,
-        status: CashTransactionStatus.posted,
-        createdAt: IsoDate.parseTimestamp(createdAtIso),
-        attachment: committedAttachment,
+      if (addedDocuments.isNotEmpty) {
+        await _commitDocumentDrafts(
+          sourceId: transactionId,
+          drafts: addedDocuments,
+          tx: innerTx,
+        );
+      }
+
+      final updatedEntry = await getCashTransactionDetails(
+        transactionId,
+        tx: innerTx,
       );
+      if (updatedEntry == null) {
+        throw const NotFoundFailure();
+      }
+      return (entry: updatedEntry, deletedPaths: deletedPaths);
     });
+
+    if (tx == null &&
+        result.deletedPaths.isNotEmpty &&
+        _documentsRepository != null) {
+      await _documentsRepository.cleanupCommittedFiles(result.deletedPaths);
+    }
+
+    return result.entry;
   }
 
   @override
@@ -609,6 +984,13 @@ class CashboxRepositoryImpl implements CashboxRepository {
     final endIndex = math.min(offset + limit, matchedIds.length);
     final pageIds = matchedIds.sublist(offset, endIndex);
     final detailedRows = await _dao.queryEntriesByIds(pageIds, tx: tx);
+    final docsBySource = _documentsRepository == null
+        ? const <int, List<DocumentAttachment>>{}
+        : await _documentsRepository.listBySourceIds(
+            sourceType: DocumentSourceType.cashTransaction,
+            sourceIds: pageIds,
+            tx: tx,
+          );
 
     final entries = <CashLedgerEntry>[];
     for (final row in detailedRows) {
@@ -619,21 +1001,71 @@ class CashboxRepositoryImpl implements CashboxRepository {
         balanceBefore: computedBalances.before,
         balanceAfter: computedBalances.after,
       );
-      if (entry.attachment == null &&
-          _documentsRepository != null &&
-          row['doc_id'] != null) {
-        final fallbackAttachment = await _documentsRepository.getBySource(
-          sourceType: DocumentSourceType.cashTransaction,
-          sourceId: id,
-          tx: tx,
-        );
-        if (fallbackAttachment != null) {
-          entry = entry.copyWith(attachment: fallbackAttachment);
+      if (_documentsRepository != null) {
+        final docs = docsBySource[id] ?? const <DocumentAttachment>[];
+        if (docs.isNotEmpty) {
+          entry = entry.copyWith(attachment: docs.first, attachments: docs);
+        } else if (entry.attachment != null) {
+          entry = entry.copyWith(
+            attachments: <DocumentAttachment>[entry.attachment!],
+          );
         }
+      } else if (entry.attachment != null) {
+        entry = entry.copyWith(
+          attachments: <DocumentAttachment>[entry.attachment!],
+        );
       }
       entries.add(entry);
     }
     return entries;
+  }
+
+  List<PendingDocumentDraft> _mergeDrafts({
+    PendingDocumentDraft? single,
+    List<PendingDocumentDraft> multiple = const <PendingDocumentDraft>[],
+  }) {
+    if (single == null) return multiple;
+    if (multiple.isEmpty) return <PendingDocumentDraft>[single];
+    if (multiple.contains(single)) return multiple;
+    return <PendingDocumentDraft>[single, ...multiple];
+  }
+
+  Future<List<DocumentAttachment>> _commitDocumentDrafts({
+    required int sourceId,
+    required List<PendingDocumentDraft> drafts,
+    required TransactionContext tx,
+  }) async {
+    if (drafts.isEmpty) return const <DocumentAttachment>[];
+    if (drafts.length == 1) {
+      final committed = await _commitPendingDocumentUseCase(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceId: sourceId,
+        draft: drafts.single,
+        tx: tx,
+      );
+      return <DocumentAttachment>[committed];
+    }
+    final repo = _documentsRepository;
+    if (repo != null) {
+      return repo.saveAllForSource(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceId: sourceId,
+        drafts: drafts,
+        tx: tx,
+      );
+    }
+    final committedList = <DocumentAttachment>[];
+    for (final draft in drafts) {
+      committedList.add(
+        await _commitPendingDocumentUseCase(
+          sourceType: DocumentSourceType.cashTransaction,
+          sourceId: sourceId,
+          draft: draft,
+          tx: tx,
+        ),
+      );
+    }
+    return committedList;
   }
 
   Future<({int id, String displayName})> _resolveAndVerifyUser(
@@ -755,6 +1187,7 @@ class CashboxRepositoryImpl implements CashboxRepository {
         throw InsufficientCashFailure(
           availableBalance: Money(safeAvailable),
           requestedAmount: amount,
+          occurredAt: IsoDate.parseTimestamp(occurredAtIso),
         );
       }
     }
@@ -781,6 +1214,7 @@ class CashboxRepositoryImpl implements CashboxRepository {
     required CashTransactionStatus status,
     required DateTime createdAt,
     DocumentAttachment? attachment,
+    List<DocumentAttachment> attachments = const <DocumentAttachment>[],
   }) {
     return CashLedgerEntry(
       id: id,
@@ -798,6 +1232,11 @@ class CashboxRepositoryImpl implements CashboxRepository {
       status: status,
       createdAt: createdAt,
       attachment: attachment,
+      attachments: attachments.isNotEmpty
+          ? attachments
+          : (attachment != null
+                ? <DocumentAttachment>[attachment]
+                : const <DocumentAttachment>[]),
     );
   }
 

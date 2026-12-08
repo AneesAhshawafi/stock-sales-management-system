@@ -5,19 +5,24 @@ import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_direction.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_ledger_entry.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_outflow_batch_item_input.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_status.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cashbox_validation_messages.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/repositories/cashbox_repository.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_cash_ledger_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_cash_transaction_details_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_current_cash_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/has_cash_opening_balance_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_bank_deposit_batch_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_bank_deposit_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_cash_expense_batch_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_cash_expense_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_cash_opening_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/record_sale_cash_entry_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/reverse_cash_transaction_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/reverse_sale_cash_entry_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/update_cash_transaction_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_type.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/pending_document_draft.dart';
 
@@ -96,19 +101,24 @@ class _FakeCashboxRepository implements CashboxRepository {
     return entry;
   }
 
+  List<CashOutflowBatchItemInput>? lastBatchItems;
+  Money? lastUpdatedAmount;
+
   @override
   Future<CashLedgerEntry> postExpense({
     required Money amount,
     required DateTime occurredAt,
     required String description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
   }) async {
     lastOccurredAt = occurredAt;
     lastDescription = description;
-    lastDraft = documentDraft;
+    lastDraft =
+        documentDraft ?? (documentDrafts.isEmpty ? null : documentDrafts.first);
     lastAdoptZero = adoptZeroOpeningIfMissing;
     lastCreatedByUserId = createdByUserId;
     if (!openingSet) {
@@ -148,18 +158,49 @@ class _FakeCashboxRepository implements CashboxRepository {
   }
 
   @override
+  Future<List<CashLedgerEntry>> postExpenseBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) async {
+    lastBatchItems = items;
+    lastOccurredAt = occurredAt;
+    lastAdoptZero = adoptZeroOpeningIfMissing;
+    lastCreatedByUserId = createdByUserId;
+    final out = <CashLedgerEntry>[];
+    for (final item in items) {
+      out.add(
+        await postExpense(
+          amount: item.amount,
+          occurredAt: occurredAt,
+          description: item.description ?? '',
+          documentDrafts: item.documentDrafts,
+          adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+          createdByUserId: createdByUserId,
+          tx: tx,
+        ),
+      );
+    }
+    return out;
+  }
+
+  @override
   Future<CashLedgerEntry> postBankDeposit({
     required Money amount,
     required DateTime occurredAt,
     String? description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
   }) async {
     lastOccurredAt = occurredAt;
     lastDescription = description;
-    lastDraft = documentDraft;
+    lastDraft =
+        documentDraft ?? (documentDrafts.isEmpty ? null : documentDrafts.first);
     lastAdoptZero = adoptZeroOpeningIfMissing;
     lastCreatedByUserId = createdByUserId;
     if (!openingSet) {
@@ -196,6 +237,73 @@ class _FakeCashboxRepository implements CashboxRepository {
     );
     entries.add(entry);
     return entry;
+  }
+
+  @override
+  Future<List<CashLedgerEntry>> postBankDepositBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) async {
+    lastBatchItems = items;
+    lastOccurredAt = occurredAt;
+    lastAdoptZero = adoptZeroOpeningIfMissing;
+    lastCreatedByUserId = createdByUserId;
+    final out = <CashLedgerEntry>[];
+    for (final item in items) {
+      out.add(
+        await postBankDeposit(
+          amount: item.amount,
+          occurredAt: occurredAt,
+          description: item.description,
+          documentDrafts: item.documentDrafts,
+          adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+          createdByUserId: createdByUserId,
+          tx: tx,
+        ),
+      );
+    }
+    return out;
+  }
+
+  @override
+  Future<CashLedgerEntry?> getCashTransactionDetails(
+    int transactionId, {
+    TransactionContext? tx,
+  }) async {
+    lastTransactionId = transactionId;
+    for (final e in entries) {
+      if (e.id == transactionId) return e;
+    }
+    return null;
+  }
+
+  @override
+  Future<CashLedgerEntry> updateCashTransaction({
+    required int transactionId,
+    required Money amount,
+    required DateTime occurredAt,
+    String? description,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    TransactionContext? tx,
+  }) async {
+    lastTransactionId = transactionId;
+    lastUpdatedAmount = amount;
+    lastOccurredAt = occurredAt;
+    lastDescription = description;
+    final idx = entries.indexWhere((e) => e.id == transactionId);
+    if (idx == -1) throw const NotFoundFailure();
+    final updated = entries[idx].copyWith(
+      amount: amount,
+      occurredAt: occurredAt,
+      description: description,
+      clearDescription: description == null,
+    );
+    entries[idx] = updated;
+    return updated;
   }
 
   @override
@@ -633,6 +741,95 @@ void main() {
       expect(reversal.amount, const Money(2500));
       expect(repo.lastReason, 'إلغاء فاتورة');
       expect(await repo.getCurrentBalance(), Money.zero);
+    });
+
+    test('PostCashExpenseBatchUseCase & PostBankDepositBatchUseCase validate items and post atomically', () async {
+      await repo.postOpeningBalance(
+        amount: const Money(10000),
+        occurredAt: clock.now(),
+      );
+      final expenseBatch = PostCashExpenseBatchUseCase(repo, clock);
+      final depositBatch = PostBankDepositBatchUseCase(repo, clock);
+
+      expect(
+        () => expenseBatch(items: const []),
+        throwsA(isA<ValidationFailure>()),
+      );
+      expect(
+        () => expenseBatch(
+          items: const <CashOutflowBatchItemInput>[
+            CashOutflowBatchItemInput(amount: Money(500), description: ' '),
+          ],
+        ),
+        throwsA(isA<ValidationFailure>()),
+      );
+      expect(
+        () => depositBatch(
+          items: const <CashOutflowBatchItemInput>[
+            CashOutflowBatchItemInput(amount: Money.zero),
+          ],
+        ),
+        throwsA(isA<InvalidAmountFailure>()),
+      );
+
+      final createdExpenses = await expenseBatch(
+        items: const <CashOutflowBatchItemInput>[
+          CashOutflowBatchItemInput(
+            amount: Money(1500),
+            description: ' كهرباء ',
+          ),
+          CashOutflowBatchItemInput(amount: Money(2000), description: ' ماء '),
+        ],
+      );
+      expect(createdExpenses, hasLength(2));
+      expect(await repo.getCurrentBalance(), const Money(6500));
+
+      final createdDeposits = await depositBatch(
+        items: const <CashOutflowBatchItemInput>[
+          CashOutflowBatchItemInput(amount: Money(3000), description: null),
+        ],
+      );
+      expect(createdDeposits, hasLength(1));
+      expect(await repo.getCurrentBalance(), const Money(3500));
+    });
+
+    test('GetCashTransactionDetailsUseCase & UpdateCashTransactionUseCase validate IDs/amounts', () async {
+      final getDetails = GetCashTransactionDetailsUseCase(repo);
+      final updateTx = UpdateCashTransactionUseCase(repo);
+
+      expect(() => getDetails(0), throwsA(isA<NotFoundFailure>()));
+      expect(
+        () => updateTx(
+          transactionId: 0,
+          amount: const Money(1000),
+          occurredAt: clock.now(),
+        ),
+        throwsA(isA<NotFoundFailure>()),
+      );
+      expect(
+        () => updateTx(
+          transactionId: 1,
+          amount: const Money(-1),
+          occurredAt: clock.now(),
+        ),
+        throwsA(isA<InvalidAmountFailure>()),
+      );
+
+      final opened = await repo.postOpeningBalance(
+        amount: const Money(5000),
+        occurredAt: clock.now(),
+      );
+      final loaded = await getDetails(opened.id);
+      expect(loaded?.id, opened.id);
+
+      final updated = await updateTx(
+        transactionId: opened.id,
+        amount: const Money(8000),
+        occurredAt: clock.now(),
+        description: '  معدل  ',
+      );
+      expect(updated.amount, const Money(8000));
+      expect(updated.description, 'معدل');
     });
   });
 }

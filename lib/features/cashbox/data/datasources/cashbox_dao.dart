@@ -252,4 +252,28 @@ class CashboxDao {
       whereArgs: <Object?>[id, 'posted'],
     );
   }
+
+  Future<int> updateTransaction({
+    required int id,
+    required String occurredAtIso,
+    required int amountMinor,
+    required String? description,
+    required int balanceBeforeMinor,
+    required int balanceAfterMinor,
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.update(
+      DbTables.cashTransactions,
+      <String, Object?>{
+        'occurred_at': occurredAtIso,
+        'amount_minor': amountMinor,
+        'description': description,
+        'balance_before_minor': balanceBeforeMinor,
+        'balance_after_minor': balanceAfterMinor,
+      },
+      where: 'id = ? AND status = ?',
+      whereArgs: <Object?>[id, 'posted'],
+    );
+  }
 }

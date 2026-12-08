@@ -537,6 +537,9 @@ class _MultiDocumentAttachmentFieldState
           bytes: _bytesByPath[existing.relativePath],
           isLoading: _loadingPaths.contains(existing.relativePath),
           title: existing.originalFileName ?? existing.documentType.arabicLabel,
+          subtitle: existing.originalFileName != null
+              ? existing.documentType.arabicLabel
+              : null,
           isExisting: true,
           isMarkedRemoved: isMarkedRemoved,
           isReadOnly: widget.isReadOnly,
@@ -559,6 +562,9 @@ class _MultiDocumentAttachmentFieldState
           bytes: _bytesByPath[draft.tempFilePath],
           isLoading: _loadingPaths.contains(draft.tempFilePath),
           title: draft.originalFileName ?? draft.documentType.arabicLabel,
+          subtitle: draft.originalFileName != null
+              ? draft.documentType.arabicLabel
+              : null,
           isExisting: false,
           isMarkedRemoved: false,
           isReadOnly: widget.isReadOnly,
@@ -571,7 +577,7 @@ class _MultiDocumentAttachmentFieldState
     }
 
     return SizedBox(
-      height: 146,
+      height: 164,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: cards.length,
@@ -594,6 +600,7 @@ class _AttachmentThumbnailCard extends StatelessWidget {
     required this.enabled,
     required this.onTapPreview,
     super.key,
+    this.subtitle,
     this.onEditDraft,
     this.onRemoveOrToggle,
   });
@@ -603,6 +610,7 @@ class _AttachmentThumbnailCard extends StatelessWidget {
   final Uint8List? bytes;
   final bool isLoading;
   final String title;
+  final String? subtitle;
   final bool isExisting;
   final bool isMarkedRemoved;
   final bool isReadOnly;
@@ -695,6 +703,16 @@ class _AttachmentThumbnailCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+          if (subtitle != null)
+            Text(
+              subtitle!,
+              style: AppTypography.labelSmall.copyWith(
+                fontSize: 10,
+                color: AppColors.primary,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           if (!isReadOnly) ...[
             const SizedBox(height: 2),
             Row(

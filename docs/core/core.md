@@ -181,7 +181,7 @@
   4. `AppRoutes.cashbox` (`/cashbox`) ← `CashboxScreen` (`الخزنة`)
   5. `AppRoutes.reports` (`/reports`) ← `ReportsScreen` (`التقارير`)
 - **المسارات الثانوية على `rootNavigatorKey` (تستخدم `buildRtlTransitionPage`):**
-  - `/more` (`MorePlaceholderScreen`), `/products`, `/products/new`, `/products/:id/edit`, `/units`, `/stock/opening`, `/stock/receipt`, `/stock/issue`, `/stock/transfer`, `/stock/ledger`, `/stock/movements/:id`, `/cashbox/opening`, `/cashbox/expense/new`, `/cashbox/deposit/new`, `/sales/new`, `/sales/:id`, `/settings`, `/backup-restore`, `/about-app`, `/about-developer`.
+  - `/more` (`MorePlaceholderScreen`), `/products`, `/products/new`, `/products/:id/edit`, `/units`, `/stock/opening`, `/stock/receipt`, `/stock/issue`, `/stock/transfer`, `/stock/ledger`, `/stock/movements/:id`, `/cashbox/opening`, `/cashbox/expense/new`, `/cashbox/deposit/new`, `/cashbox/transactions/:id`, `/sales/new`, `/sales/:id`, `/settings`, `/backup-restore`, `/about-app`, `/about-developer`.
 - **القائمة الجانبية (`AppDrawer`) و`AppShellScaffold.openDrawer(context)`:**
   - `AppDrawer` يعرض شعار `assets/logo/logo.png` وعنوان `مِداد المحاسبي` وروابط: المنتجات، وحدات القياس، الإعدادات، النسخ الاحتياطي والاستعادة، عن التطبيق، عن المطوّر.
   - أي شاشة فرعية تنفّذ `Navigator.of(context).pop()` ثم `context.push(...)`.

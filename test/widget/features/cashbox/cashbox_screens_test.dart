@@ -12,25 +12,32 @@ import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
+import 'package:stock_sales_management_system/core/presentation/providers/working_date_provider.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_colors.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_theme.dart';
 import 'package:stock_sales_management_system/core/presentation/widgets/widgets.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_direction.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_ledger_entry.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_outflow_batch_item_input.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_status.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cashbox_validation_messages.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/repositories/cashbox_repository.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_cash_ledger_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_cash_transaction_details_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_current_cash_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/has_cash_opening_balance_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_bank_deposit_batch_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_bank_deposit_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_cash_expense_batch_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_cash_expense_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/post_cash_opening_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/reverse_cash_transaction_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/update_cash_transaction_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/bank_deposit_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_expense_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_opening_screen.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_transaction_details_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cashbox_screen.dart';
 import 'package:stock_sales_management_system/features/documents/data/services/offline_document_image_processor.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_attachment.dart';
@@ -203,6 +210,7 @@ class _FakeCashboxRepository implements CashboxRepository {
     required DateTime occurredAt,
     required String description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
@@ -211,10 +219,36 @@ class _FakeCashboxRepository implements CashboxRepository {
     amount: amount,
     occurredAt: occurredAt,
     description: description,
-    documentDraft: documentDraft,
+    documentDraft:
+        documentDraft ?? (documentDrafts.isEmpty ? null : documentDrafts.first),
     adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
     createdByUserId: createdByUserId,
   );
+
+  @override
+  Future<List<CashLedgerEntry>> postExpenseBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) async {
+    final created = <CashLedgerEntry>[];
+    for (final item in items) {
+      created.add(
+        await postExpense(
+          amount: item.amount,
+          occurredAt: occurredAt,
+          description: item.description ?? '',
+          documentDrafts: item.documentDrafts,
+          adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+          createdByUserId: createdByUserId,
+          tx: tx,
+        ),
+      );
+    }
+    return created;
+  }
 
   @override
   Future<CashLedgerEntry> postBankDeposit({
@@ -222,6 +256,7 @@ class _FakeCashboxRepository implements CashboxRepository {
     required DateTime occurredAt,
     String? description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
@@ -230,10 +265,70 @@ class _FakeCashboxRepository implements CashboxRepository {
     amount: amount,
     occurredAt: occurredAt,
     description: description,
-    documentDraft: documentDraft,
+    documentDraft:
+        documentDraft ?? (documentDrafts.isEmpty ? null : documentDrafts.first),
     adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
     createdByUserId: createdByUserId,
   );
+
+  @override
+  Future<List<CashLedgerEntry>> postBankDepositBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) async {
+    final created = <CashLedgerEntry>[];
+    for (final item in items) {
+      created.add(
+        await postBankDeposit(
+          amount: item.amount,
+          occurredAt: occurredAt,
+          description: item.description,
+          documentDrafts: item.documentDrafts,
+          adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+          createdByUserId: createdByUserId,
+          tx: tx,
+        ),
+      );
+    }
+    return created;
+  }
+
+  @override
+  Future<CashLedgerEntry?> getCashTransactionDetails(
+    int transactionId, {
+    TransactionContext? tx,
+  }) async {
+    final all = await getCashLedger();
+    for (final entry in all) {
+      if (entry.id == transactionId) return entry;
+    }
+    return null;
+  }
+
+  @override
+  Future<CashLedgerEntry> updateCashTransaction({
+    required int transactionId,
+    required Money amount,
+    required DateTime occurredAt,
+    String? description,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    TransactionContext? tx,
+  }) async {
+    final idx = entries.indexWhere((e) => e.id == transactionId);
+    if (idx == -1) throw const NotFoundFailure();
+    final updated = entries[idx].copyWith(
+      amount: amount,
+      occurredAt: occurredAt,
+      description: description,
+      clearDescription: description == null,
+    );
+    entries[idx] = updated;
+    return (await getCashTransactionDetails(transactionId))!;
+  }
 
   Future<CashLedgerEntry> _postOutflow({
     required CashTransactionType type,
@@ -434,10 +529,14 @@ class _WidgetHarness {
   late final _FixedClock clock;
   late final _FakeMediaPicker picker;
 
-  Widget wrapScreen(Widget child) {
+  Widget wrapScreen(Widget child, {DateTime? initialWorkingDate}) {
     return ProviderScope(
       overrides: [
         clockProvider.overrideWithValue(clock),
+        if (initialWorkingDate != null)
+          centralWorkingDateProvider.overrideWith(
+            () => _FixedWorkingDateNotifier(initialWorkingDate),
+          ),
         documentStorageProvider.overrideWith((_) async => docStorage),
         documentImageProcessorProvider.overrideWithValue(
           const OfflineDocumentImageProcessor(useIsolate: false),
@@ -467,8 +566,20 @@ class _WidgetHarness {
         postCashExpenseUseCaseProvider.overrideWith(
           (_) async => PostCashExpenseUseCase(repo, clock),
         ),
+        postCashExpenseBatchUseCaseProvider.overrideWith(
+          (_) async => PostCashExpenseBatchUseCase(repo, clock),
+        ),
         postBankDepositUseCaseProvider.overrideWith(
           (_) async => PostBankDepositUseCase(repo, clock),
+        ),
+        postBankDepositBatchUseCaseProvider.overrideWith(
+          (_) async => PostBankDepositBatchUseCase(repo, clock),
+        ),
+        getCashTransactionDetailsUseCaseProvider.overrideWith(
+          (_) async => GetCashTransactionDetailsUseCase(repo),
+        ),
+        updateCashTransactionUseCaseProvider.overrideWith(
+          (_) async => UpdateCashTransactionUseCase(repo),
         ),
         reverseCashTransactionUseCaseProvider.overrideWith(
           (_) async => ReverseCashTransactionUseCase(repo, clock),
@@ -543,6 +654,15 @@ void main() {
           ),
           '25000',
         );
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('cashbox-opening-submit-button')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('cashbox-opening-submit-button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('cashbox-opening-submit-button')),
         );
@@ -816,6 +936,8 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('تصوير مستند'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('تصوير مستند'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('اعتماد الصورة'));
@@ -827,6 +949,10 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('cashbox-submit-button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('cashbox-submit-button')),
         );
@@ -840,5 +966,166 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'CashExpenseScreen posts batch expenses in one step using central working date',
+      (tester) async {
+        final harness = _WidgetHarness();
+        await harness.repo.postOpeningBalance(
+          amount: const Money(50000),
+          occurredAt: DateTime(2026, 12, 1, 8, 0),
+        );
+
+        await tester.pumpWidget(
+          harness.wrapScreen(
+            const CashExpenseScreen(),
+            initialWorkingDate: DateTime(2026, 12, 2),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('2026-12-02'), findsWidgets);
+
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('cashbox-amount-field')),
+            matching: find.byType(TextFormField),
+          ),
+          '3000',
+        );
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('cashbox-description-field')),
+            matching: find.byType(TextFormField),
+          ),
+          'نقل بضاعة',
+        );
+
+        final scrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('cashbox-add-batch-item')),
+          200,
+          scrollable: scrollable,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('cashbox-add-batch-item')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('cashbox-add-batch-item')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('مصروف #2'),
+          -200,
+          scrollable: scrollable,
+        );
+        expect(find.text('مصروف #2'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('cashbox-amount-field-1')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('cashbox-amount-field-1')),
+            matching: find.byType(TextFormField),
+          ),
+          '2000',
+        );
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('cashbox-description-field-1'),
+            ),
+            matching: find.byType(TextFormField),
+          ),
+          'قرطاسية',
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('cashbox-submit-button')),
+          200,
+          scrollable: scrollable,
+        );
+        await tester.drag(scrollable, const Offset(0, -80));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('cashbox-submit-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(await harness.repo.getCurrentBalance(), const Money(45000));
+        expect(harness.repo.entries, hasLength(3));
+        expect(harness.repo.entries[1].occurredAt.day, 2);
+        expect(harness.repo.entries[2].description, 'قرطاسية');
+      },
+    );
+
+    testWidgets(
+      'tapping cashbox entry opens CashTransactionDetailsScreen and supports direct edit',
+      (tester) async {
+        final harness = _WidgetHarness();
+        await harness.repo.postOpeningBalance(
+          amount: const Money(50000),
+          occurredAt: DateTime(2026, 12, 4, 8, 0),
+        );
+        await harness.repo.postExpense(
+          amount: const Money(5000),
+          occurredAt: DateTime(2026, 12, 4, 9, 0),
+          description: 'مصروف صيانة',
+          adoptZeroOpeningIfMissing: false,
+        );
+
+        await tester.pumpWidget(harness.wrapScreen(const CashboxScreen()));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('مصروف صيانة'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('مصروف صيانة'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CashTransactionDetailsScreen), findsOneWidget);
+        expect(find.text('تعديل العملية'), findsOneWidget);
+
+        await tester.tap(find.text('تعديل العملية'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CashExpenseScreen), findsOneWidget);
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('cashbox-amount-field')),
+            matching: find.byType(TextFormField),
+          ),
+          '8000',
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey<String>('cashbox-submit-button')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -80));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('cashbox-submit-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(await harness.repo.getCurrentBalance(), const Money(42000));
+      },
+    );
   });
+}
+
+class _FixedWorkingDateNotifier extends CentralWorkingDateNotifier {
+  _FixedWorkingDateNotifier(this._fixed);
+
+  final DateTime _fixed;
+
+  @override
+  DateTime build() => _fixed;
 }
