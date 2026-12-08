@@ -32,6 +32,7 @@ import 'package:stock_sales_management_system/features/reports/domain/entities/r
 import 'package:stock_sales_management_system/features/reports/domain/repositories/pdf_export_gateway.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/reports_repository.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/providers/reports_controller.dart';
+import 'package:stock_sales_management_system/features/reports/presentation/screens/report_pdf_preview_screen.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
 
 class _FixedClock implements Clock {
@@ -339,6 +340,45 @@ void main() {
       expect(fakeRepo.lastProductIds, <int>{1});
       expect(find.text('2026-12-01'), findsOneWidget);
       expect(find.text('2026-12-03'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ReportPdfPreviewScreen supports InteractiveViewer zoom and toolbar zoom controls',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ar'),
+          supportedLocales: const <Locale>[Locale('ar')],
+          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: AppTheme.light,
+          home: ReportPdfPreviewScreen(
+            title: 'معاينة التقرير',
+            pdfBytes: Uint8List.fromList(<int>[0x25, 0x50, 0x44, 0x46]),
+            onShare: () async {},
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pdf_zoom_in_button')));
+      await tester.pump();
+      expect(find.text('125%'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pdf_zoom_reset_button')));
+      await tester.pump();
+      expect(find.text('100%'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pdf_zoom_out_button')));
+      await tester.pump();
+      expect(find.text('75%'), findsOneWidget);
     },
   );
 }

@@ -78,6 +78,10 @@ class _FakeSettingsRepository implements SettingsRepository {
       throw UnimplementedError();
 
   @override
+  Future<void> setEnableLowStockAlerts(bool enabled) =>
+      throw UnimplementedError();
+
+  @override
   Future<LocalUser> setUserActive({
     required int userId,
     required bool isActive,

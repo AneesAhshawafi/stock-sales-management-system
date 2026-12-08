@@ -1073,6 +1073,40 @@ void main() {
         expect(repo.lastTransferLines, hasLength(1));
       },
     );
+
+    testWidgets(
+      'add warehouse dialog cancels cleanly via button and barrier tap without assertion errors',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapScreen(
+            child: const InventoryScreen(),
+            repo: repo,
+            storage: storage,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Dismiss via cancel button.
+        await tester.tap(find.byKey(const Key('add_warehouse_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('إضافة مخزن جديد'), findsOneWidget);
+
+        await tester.tap(find.text('إلغاء'));
+        await tester.pumpAndSettle();
+        expect(find.text('إضافة مخزن جديد'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Dismiss by tapping outside the modal dialog barrier.
+        await tester.tap(find.byKey(const Key('add_warehouse_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('إضافة مخزن جديد'), findsOneWidget);
+
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(find.text('إضافة مخزن جديد'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

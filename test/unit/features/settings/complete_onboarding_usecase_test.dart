@@ -82,6 +82,10 @@ class _FakeSettingsRepository implements SettingsRepository {
   @override
   Future<void> setEnableOperationDateReminder(bool enabled) =>
       throw UnimplementedError();
+
+  @override
+  Future<void> setEnableLowStockAlerts(bool enabled) =>
+      throw UnimplementedError();
 }
 
 void main() {

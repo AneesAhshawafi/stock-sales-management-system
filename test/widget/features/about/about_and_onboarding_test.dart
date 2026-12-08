@@ -69,6 +69,10 @@ class _InMemoryOnboardingSettingsRepository implements SettingsRepository {
       throw UnimplementedError();
 
   @override
+  Future<void> setEnableLowStockAlerts(bool enabled) =>
+      throw UnimplementedError();
+
+  @override
   Future<LocalUser> createUser(String displayName) =>
       throw UnimplementedError();
 

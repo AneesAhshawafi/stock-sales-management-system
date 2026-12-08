@@ -172,6 +172,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _handleToggleLowStockAlerts(bool value) async {
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .setEnableLowStockAlerts(value);
+    if (!mounted) return;
+    if (error != null) {
+      _showFeedback(error, isError: true);
+    }
+  }
+
   Future<void> _handleToggleRequireReceiptDocument(bool value) async {
     final error = await ref
         .read(settingsControllerProvider.notifier)
@@ -391,6 +401,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 value: settings.enableOperationDateReminder,
                 onChanged: _handleToggleOperationDateReminder,
+              ),
+              const Divider(height: AppSpacing.lg),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'تنبيهات انخفاض المخزون',
+                  style: AppTypography.titleMedium,
+                ),
+                subtitle: Text(
+                  'عند التفعيل، تظهر تنبيهات المنتجات التي بلغت أو انخفضت عن حد التنبيه في الرئيسية والمخزون.',
+                  style: AppTypography.bodySmall,
+                ),
+                value: settings.enableLowStockAlerts,
+                onChanged: _handleToggleLowStockAlerts,
               ),
             ],
           ),

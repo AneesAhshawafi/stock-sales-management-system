@@ -37,11 +37,12 @@
 ---
 
 ## 4. الكيانات وحالات الاستخدام (Domain)
-- **`HomeDashboardSummary`:** `{Money cashBalance, int activeProductsCount, List<ProductStockSummary> lowStockAlerts, String activeUserDisplayName, DateTime? lastBackupAt, bool enableCentralWorkingDate = true}`.
+- **`HomeDashboardSummary`:** `{Money cashBalance, int activeProductsCount, List<ProductStockSummary> lowStockAlerts, String activeUserDisplayName, DateTime? lastBackupAt, bool enableCentralWorkingDate = true, bool enableLowStockAlerts = true}`.
 - **`GetHomeDashboardSummaryUseCase`:**
   - ينفّذ بالتوازي: `GetCurrentCashBalanceUseCase()`, `GetStockSummariesUseCase(activeOnly: true)`, `GetAppSettingsUseCase()`, `GetUsersUseCase()`.
   - يمرّر `settings.enableCentralWorkingDate` لعرض/إخفاء بطاقة التاريخ المركزي `_CentralWorkingDateCard` المرتبطة بمزوّد الجلسة `centralWorkingDateProvider` (مع تنبيه وزر `العودة لليوم` عند اختلافه عن تاريخ اليوم الفعلي).
-  - يرشّح `lowStockAlerts` حيث `item.isLowStock == true`.
+  - يمرّر `settings.enableLowStockAlerts` ويرشّح `lowStockAlerts` فقط عندما يكون التفعيل من الإعدادات `true` وحين `item.isLowStock == true`.
+  - في الواجهة (`HomeScreen`) يختفي قسم `_LowStockAlertsSection` تماماً إذا كانت التنبيهات معطلة من الإعدادات أو إذا كانت `lowStockAlerts` فارغة (دون عرض بطاقة فارغة).
   - يطابق `settings.activeUserId` مع قائمة المستخدمين لاستخراج `activeUserDisplayName` (مع الرجوع إلى `LocalUser.defaultPrimaryDisplayName`).
 
 ---

@@ -127,7 +127,50 @@ void main() {
     expect(summary.activeProductsCount, 2);
     expect(summary.lowStockAlerts.length, 1);
     expect(summary.lowStockAlerts.single.productName, 'سكر');
+    expect(summary.enableLowStockAlerts, isTrue);
     expect(summary.activeUserDisplayName, 'فاطمة');
     expect(summary.lastBackupAt, backupAt);
+  });
+
+  test('GetHomeDashboardSummaryUseCase suppresses low-stock alerts when disabled in settings', () async {
+    final disabledSettingsRepo = _FakeSettingsRepository(
+      const AppSettingsState(
+        activeUserId: 1,
+        requireReceiptDocument: false,
+        currency: 'YER',
+        schemaVersion: 2,
+        enableLowStockAlerts: false,
+      ),
+      const <LocalUser>[
+        LocalUser(id: 1, displayName: 'المستخدم الرئيسي', isActive: true),
+      ],
+    );
+    final useCase = GetHomeDashboardSummaryUseCase(
+      getCurrentCashBalance: GetCurrentCashBalanceUseCase(
+        _FakeCashboxRepository(const Money(1000)),
+      ),
+      getStockSummaries: GetStockSummariesUseCase(
+        _FakeInventoryRepository(<ProductStockSummary>[
+          ProductStockSummary(
+            productId: 1,
+            productName: 'سكر',
+            productType: ProductType.saleable,
+            unitName: 'كيس',
+            currentBalance: ScaledQuantity.fromInt(2),
+            lowStockThreshold: ScaledQuantity.fromInt(5),
+            hasOpeningBalance: true,
+            isLowStock: true,
+            isActive: true,
+          ),
+        ]),
+      ),
+      getAppSettings: GetAppSettingsUseCase(disabledSettingsRepo),
+      getUsers: GetUsersUseCase(disabledSettingsRepo),
+    );
+
+    final summary = await useCase();
+
+    expect(summary.enableLowStockAlerts, isFalse);
+    expect(summary.lowStockAlerts, isEmpty);
   });
 }

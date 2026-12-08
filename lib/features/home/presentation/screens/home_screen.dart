@@ -116,8 +116,11 @@ class _HomeContent extends ConsumerWidget {
         Text('اختصارات سريعة', style: AppTypography.titleMedium),
         const SizedBox(height: AppSpacing.sm),
         const _QuickShortcutsGrid(),
-        const SizedBox(height: AppSpacing.lg),
-        _LowStockAlertsSection(alerts: summary.lowStockAlerts),
+        if (summary.enableLowStockAlerts &&
+            summary.lowStockAlerts.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.lg),
+          _LowStockAlertsSection(alerts: summary.lowStockAlerts),
+        ],
       ],
     );
   }
@@ -426,49 +429,39 @@ class _LowStockAlertsSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
-        if (alerts.isEmpty)
+        for (final item in alerts) ...<Widget>[
           AppCard(
-            child: Text(
-              'لا توجد تنبيهات انخفاض مخزون حالياً.',
-              style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          )
-        else
-          for (final item in alerts) ...<Widget>[
-            AppCard(
-              borderColor: AppColors.warning,
-              backgroundColor: AppColors.warningSurface,
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(item.productName, style: AppTypography.titleSmall),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          'الرصيد الحالي: ${item.currentBalance.toDisplayString()} ${item.unitName}',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
+            borderColor: AppColors.warning,
+            backgroundColor: AppColors.warningSurface,
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(item.productName, style: AppTypography.titleSmall),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'الرصيد الحالي: ${item.currentBalance.toDisplayString()} ${item.unitName}',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.textPrimary,
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (item.lowStockThreshold != null)
+                  Text(
+                    'الحد: ${item.lowStockThreshold!.toDisplayString()}',
+                    style: AppTypography.labelMedium.copyWith(
+                      color: AppColors.warning,
                     ),
                   ),
-                  if (item.lowStockThreshold != null)
-                    Text(
-                      'الحد: ${item.lowStockThreshold!.toDisplayString()}',
-                      style: AppTypography.labelMedium.copyWith(
-                        color: AppColors.warning,
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
       ],
     );
   }

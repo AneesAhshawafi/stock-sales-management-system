@@ -99,6 +99,8 @@
   - `stockSummariesProvider` ← يراقب `catalogVersionProvider` و`inventoryVersionProvider` و`warehousesVersionProvider` و`selectedInventoryWarehouseIdProvider`
   - `activeStockProductsProvider` و`warehouseStockProductsProvider.family(warehouseId)` ← تراقب `catalogVersionProvider` و`inventoryVersionProvider` و`warehousesVersionProvider`
   - `isReceiptDocumentRequiredProvider` ← يراقب `settingsVersionProvider`
+  - تراقب شاشة `InventoryScreen` مزود `enableLowStockAlertsProvider` لإظهار/إخفاء شارة وبطاقة تنبيهات انخفاض المخزون حسب إعدادات التطبيق فقط.
+  - حوارات إنشاء وإعادة تسمية المخازن تُدار عبر `StatefulWidget` مستقل (`_WarehouseNameDialog`) يمتلك `TextEditingController` ويتخلّص منه داخل `State.dispose()` لتفادي خطأ `_dependents.isEmpty` أثناء حركة إغلاق الحوار.
   - `stockLedgerEntriesProvider.family(StockLedgerFilter)` و`stockMovementDetailsProvider.family(movementId)`
   - الدالة المساعدة `invalidateInventoryProviders(WidgetRef ref)` ترفع `inventoryVersionProvider` وتعمل `invalidate` للمزودات المشتقة.
 

@@ -134,6 +134,9 @@ class SettingsRepositoryImpl implements SettingsRepository {
         (map[AppSettingKeys.enableOperationDateReminder] ?? 'true')
             .toLowerCase() ==
         'true';
+    final enableLowStockAlerts =
+        (map[AppSettingKeys.enableLowStockAlerts] ?? 'true').toLowerCase() ==
+        'true';
 
     DateTime? lastBackupAt;
     final rawBackupAt = map[SettingsDao.lastBackupAtKey];
@@ -155,6 +158,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
       salesWarehouseId: salesWarehouseId,
       enableCentralWorkingDate: enableCentralWorkingDate,
       enableOperationDateReminder: enableOperationDateReminder,
+      enableLowStockAlerts: enableLowStockAlerts,
     );
   }
 
@@ -207,6 +211,14 @@ class SettingsRepositoryImpl implements SettingsRepository {
   Future<void> setEnableOperationDateReminder(bool enabled) {
     return _dao.upsertSetting(
       key: AppSettingKeys.enableOperationDateReminder,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<void> setEnableLowStockAlerts(bool enabled) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.enableLowStockAlerts,
       value: enabled ? 'true' : 'false',
     );
   }

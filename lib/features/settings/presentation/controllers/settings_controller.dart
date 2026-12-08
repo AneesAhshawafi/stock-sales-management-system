@@ -220,6 +220,22 @@ class SettingsController extends AsyncNotifier<SettingsViewState> {
       return AppErrorMessages.unexpected;
     }
   }
+
+  Future<String?> setEnableLowStockAlerts(bool enabled) async {
+    try {
+      final useCase = await ref.read(
+        setLowStockAlertsEnabledUseCaseProvider.future,
+      );
+      await useCase(enabled);
+      state = AsyncData(await _load());
+      ref.read(settingsVersionProvider.notifier).bump();
+      return null;
+    } on AppFailure catch (failure) {
+      return failure.message;
+    } catch (_) {
+      return AppErrorMessages.unexpected;
+    }
+  }
 }
 
 final settingsControllerProvider =

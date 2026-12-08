@@ -16,7 +16,7 @@
 - **Domain (`lib/features/settings/domain/`):**
   - `entities/`: `app_settings_state.dart`
   - `repositories/`: `settings_repository.dart`
-  - `usecases/`: `get_users_usecase.dart`, `create_user_usecase.dart`, `rename_user_usecase.dart`, `set_active_user_usecase.dart`, `toggle_user_active_usecase.dart`, `delete_user_usecase.dart`, `get_app_settings_usecase.dart`, `set_require_receipt_document_usecase.dart`, `complete_onboarding_usecase.dart`, `set_sales_warehouse_usecase.dart`, `set_central_working_date_enabled_usecase.dart`, `set_operation_date_reminder_enabled_usecase.dart`
+  - `usecases/`: `get_users_usecase.dart`, `create_user_usecase.dart`, `rename_user_usecase.dart`, `set_active_user_usecase.dart`, `toggle_user_active_usecase.dart`, `delete_user_usecase.dart`, `get_app_settings_usecase.dart`, `set_require_receipt_document_usecase.dart`, `complete_onboarding_usecase.dart`, `set_sales_warehouse_usecase.dart`, `set_central_working_date_enabled_usecase.dart`, `set_operation_date_reminder_enabled_usecase.dart`, `set_low_stock_alerts_enabled_usecase.dart`
 - **Data (`lib/features/settings/data/`):**
   - `datasources/`: `settings_dao.dart`
   - `repositories/`: `settings_repository_impl.dart`
@@ -35,7 +35,7 @@
 ## 4. الكيانات وحالات الاستخدام والعقود (Domain)
 
 ### 4.1 الكيانات
-- **`AppSettingsState`:** `{int activeUserId, bool requireReceiptDocument, String currency, int schemaVersion, bool onboardingCompleted = false, DateTime? lastBackupAt, int salesWarehouseId = 1, bool enableCentralWorkingDate = true, bool enableOperationDateReminder = true}`.
+- **`AppSettingsState`:** `{int activeUserId, bool requireReceiptDocument, String currency, int schemaVersion, bool onboardingCompleted = false, DateTime? lastBackupAt, int salesWarehouseId = 1, bool enableCentralWorkingDate = true, bool enableOperationDateReminder = true, bool enableLowStockAlerts = true}`.
 - **`LocalUser`** (من `core/domain/local_user.dart`): `{int id, String displayName, bool isActive}`.
 
 ### 4.2 حالات الاستخدام (`UseCases`)
@@ -54,24 +54,25 @@
 | `SetSalesWarehouseUseCase` | يتحقق من وجود ونشاط المخزن في `warehouses` ويحفظ `sales_warehouse_id` | `NotFoundFailure` |
 | `SetCentralWorkingDateEnabledUseCase` | تفعيل/تعطيل بطاقة التاريخ المركزي في الرئيسية | — |
 | `SetOperationDateReminderEnabledUseCase` | تفعيل/تعطيل شريط تذكير التاريخ داخل شاشات العمليات | — |
+| `SetLowStockAlertsEnabledUseCase` | تفعيل/تعطيل تنبيهات انخفاض المخزون في الرئيسية والمخزون من الإعدادات فقط | — |
 
 ### 4.3 واجهة المستودع (`SettingsRepository`)
-`getUsers()`, `getUserById(userId)`, `createUser(displayName)`, `renameUser({userId, displayName})`, `setUserActive({userId, isActive})`, `hasLedgerReferences(userId)`, `deleteUser(userId)`, `getAppSettings()`, `setActiveUserId(userId)`, `setRequireReceiptDocument(required)`, `setOnboardingCompleted(completed)`, `isActiveWarehouseExists(warehouseId)`, `setSalesWarehouseId(warehouseId)`, `setEnableCentralWorkingDate(enabled)`, `setEnableOperationDateReminder(enabled)`.
+`getUsers()`, `getUserById(userId)`, `createUser(displayName)`, `renameUser({userId, displayName})`, `setUserActive({userId, isActive})`, `hasLedgerReferences(userId)`, `deleteUser(userId)`, `getAppSettings()`, `setActiveUserId(userId)`, `setRequireReceiptDocument(required)`, `setOnboardingCompleted(completed)`, `isActiveWarehouseExists(warehouseId)`, `setSalesWarehouseId(warehouseId)`, `setEnableCentralWorkingDate(enabled)`, `setEnableOperationDateReminder(enabled)`, `setEnableLowStockAlerts(enabled)`.
 
 ---
 
 ## 5. قاعدة البيانات (`SQLite`)
 - **`users`:** `(id, display_name, is_active)` — البذرة الأولية: `(1, 'المستخدم الرئيسي', 1)`.
-- **`app_settings`:** مفاتيح نصية: `'currency'`, `'schema_version'`, `'active_user_id'`, `'require_receipt_document'`, `'onboarding_completed'`, `'last_backup_at'`, `'sales_warehouse_id'`, `'enable_central_working_date'`, `'enable_operation_date_reminder'`.
+- **`app_settings`:** مفاتيح نصية: `'currency'`, `'schema_version'`, `'active_user_id'`, `'require_receipt_document'`, `'onboarding_completed'`, `'last_backup_at'`, `'sales_warehouse_id'`, `'enable_central_working_date'`, `'enable_operation_date_reminder'`, `'enable_low_stock_alerts'`.
 
 ---
 
 ## 6. مزودات Riverpod وإبطال الكاش (`Providers`)
-- **في `lib/core/di/settings_providers.dart`:** `settingsDaoProvider`, `settingsRepositoryProvider`, وProviders لكل UseCase من الـ 12، بالإضافة إلى:
+- **في `lib/core/di/settings_providers.dart`:** `settingsDaoProvider`, `settingsRepositoryProvider`, وProviders لكل UseCase من الـ 13، بالإضافة إلى:
   - `onboardingCompletedProvider` (يراقب `settingsVersionProvider` ويعيد `bool`).
-  - `salesWarehouseIdProvider`, `enableCentralWorkingDateProvider`, `enableOperationDateReminderProvider` (تراقب `settingsVersionProvider`).
+  - `salesWarehouseIdProvider`, `enableCentralWorkingDateProvider`, `enableOperationDateReminderProvider`, `enableLowStockAlertsProvider` (تراقب `settingsVersionProvider`).
 - **في `presentation/controllers/settings_controller.dart`:**
-  - `settingsControllerProvider` (`SettingsViewState(settings, users, warehouses)`): يراقب `warehousesVersionProvider` ويدير عمليات المستخدمين والمخازن (`createWarehouse`, `renameWarehouse`, `setSalesWarehouse`) وتبديلات السياسة (`setRequireReceiptDocument`, `setEnableCentralWorkingDate` مع تصفير `centralWorkingDateProvider` لليوم عند التعطيل، و`setEnableOperationDateReminder`)؛ ترجع كل عملية `String?` للخطأ أو `null` للنجاح.
+  - `settingsControllerProvider` (`SettingsViewState(settings, users, warehouses)`): يراقب `warehousesVersionProvider` ويدير عمليات المستخدمين والمخازن (`createWarehouse`, `renameWarehouse`, `setSalesWarehouse`) وتبديلات السياسة (`setRequireReceiptDocument`, `setEnableCentralWorkingDate` مع تصفير `centralWorkingDateProvider` لليوم عند التعطيل، و`setEnableOperationDateReminder`, و`setEnableLowStockAlerts`)؛ ترجع كل عملية `String?` للخطأ أو `null` للنجاح.
   - عند إتمام `WelcomeOnboardingScreen._submit()` ترفع `settingsVersionProvider` وتعمل `ref.invalidate(onboardingCompletedProvider)` للانتقال تلقائياً إلى `MaterialApp.router`.
 
 ---

@@ -129,11 +129,22 @@ class ReportsRepositoryImpl implements ReportsRepository {
 
       final invoiceNumber = (row['invoice_number'] as String?)?.trim();
       final rawDescription = (row['description'] as String?)?.trim();
-      final description = (rawDescription != null && rawDescription.isNotEmpty)
-          ? rawDescription
-          : (invoiceNumber != null && invoiceNumber.isNotEmpty
-                ? '${type.arabicLabel} ($invoiceNumber)'
-                : type.arabicLabel);
+      final String description;
+      if (type == CashTransactionType.sale && matchingSaleLines.isNotEmpty) {
+        description = matchingSaleLines
+            .map((line) {
+              final unit = line.unitName.trim();
+              final unitSuffix = unit.isEmpty ? '' : ' $unit';
+              return '${line.productName} (${line.quantity.toDisplayString()}$unitSuffix)';
+            })
+            .join('، ');
+      } else if (rawDescription != null && rawDescription.isNotEmpty) {
+        description = rawDescription;
+      } else if (invoiceNumber != null && invoiceNumber.isNotEmpty) {
+        description = '${type.arabicLabel} ($invoiceNumber)';
+      } else {
+        description = type.arabicLabel;
+      }
 
       final balanceBefore = runningBalance;
       final balanceAfter = direction == CashDirection.inDirection
@@ -280,6 +291,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
       final lineDesc = (row['line_description'] as String?)?.trim();
       final movementDesc = (row['movement_description'] as String?)?.trim();
       final docNumber = (row['document_number'] as String?)?.trim();
+      final operatorName = row['operator_name'] as String;
 
       String description;
       if (lineDesc != null && lineDesc.isNotEmpty) {
@@ -296,6 +308,9 @@ class ReportsRepositoryImpl implements ReportsRepository {
 
       if (targetWarehouseName != null && warehouseId == null) {
         description = '$description ($srcWarehouseName → $targetWarehouseName)';
+      }
+      if (movementType == StockMovementType.transfer) {
+        description = '$description • مع $operatorName';
       }
 
       final sourceLabel = (docNumber != null && docNumber.isNotEmpty)
@@ -316,7 +331,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
           quantity: ScaledQuantity(row['quantity'] as int),
           description: description,
           sourceLabel: sourceLabel,
-          operatorName: row['operator_name'] as String,
+          operatorName: operatorName,
           warehouseName: isIncomingToScopedWarehouse
               ? targetWarehouseName
               : srcWarehouseName,

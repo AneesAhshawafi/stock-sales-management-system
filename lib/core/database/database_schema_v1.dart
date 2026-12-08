@@ -42,6 +42,7 @@ abstract final class AppSettingKeys {
   static const String enableCentralWorkingDate = 'enable_central_working_date';
   static const String enableOperationDateReminder =
       'enable_operation_date_reminder';
+  static const String enableLowStockAlerts = 'enable_low_stock_alerts';
 }
 
 /// SQLite DDL, constraints, indexes, triggers, and initial seed data for

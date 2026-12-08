@@ -257,7 +257,8 @@ FROM documents_v1_old;
 INSERT OR IGNORE INTO ${DbTables.appSettings} (key, value) VALUES
   ('${AppSettingKeys.salesWarehouseId}', '$defaultWarehouseId'),
   ('${AppSettingKeys.enableCentralWorkingDate}', 'true'),
-  ('${AppSettingKeys.enableOperationDateReminder}', 'true');
+  ('${AppSettingKeys.enableOperationDateReminder}', 'true'),
+  ('${AppSettingKeys.enableLowStockAlerts}', 'true');
 ''');
 
     // 8. Verify foreign-key integrity across all tables after migration.

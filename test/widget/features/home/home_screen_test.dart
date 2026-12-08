@@ -270,12 +270,121 @@ void main() {
       expect(find.byKey(const Key('central_working_date_card')), findsNothing);
     },
   );
+
+  testWidgets(
+    'HomeScreen hides low-stock alerts section when alerts are empty or disabled in settings',
+    (tester) async {
+      final fixedToday = DateTime(2026, 12, 8, 10, 0);
+      var enableLowStockAlerts = true;
+      var withLowStock = false;
+
+      final router = GoRouter(
+        initialLocation: AppRoutes.home,
+        routes: <RouteBase>[
+          GoRoute(
+            path: AppRoutes.home,
+            builder: (context, state) => const HomeScreen(),
+          ),
+        ],
+      );
+
+      final fakeSettings = _ToggleableSettingsRepo(
+        () => true,
+        readLowStockAlertsEnabled: () => enableLowStockAlerts,
+      );
+      final fakeUseCase = GetHomeDashboardSummaryUseCase(
+        getCurrentCashBalance: GetCurrentCashBalanceUseCase(_StubCashboxRepo()),
+        getStockSummaries: GetStockSummariesUseCase(
+          _DynamicStubInventoryRepo(() => withLowStock),
+        ),
+        getAppSettings: GetAppSettingsUseCase(fakeSettings),
+        getUsers: GetUsersUseCase(fakeSettings),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(_FixedClock(fixedToday)),
+            getHomeDashboardSummaryUseCaseProvider.overrideWith(
+              (ref) async => fakeUseCase,
+            ),
+          ],
+          child: MaterialApp.router(
+            locale: const Locale('ar'),
+            supportedLocales: const <Locale>[Locale('ar')],
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enabled, but no actual low-stock products -> section completely hidden.
+      expect(find.text('تنبيهات انخفاض المخزون'), findsNothing);
+      expect(find.text('لا توجد تنبيهات انخفاض مخزون حالياً.'), findsNothing);
+
+      // Add a low-stock item while enabled -> section appears.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      );
+      withLowStock = true;
+      container.read(inventoryVersionProvider.notifier).bump();
+      await tester.pumpAndSettle();
+      expect(find.text('تنبيهات انخفاض المخزون'), findsOneWidget);
+      expect(find.text('حليب مجفف'), findsOneWidget);
+
+      // Disable low-stock alerts in settings -> section disappears even with low stock.
+      enableLowStockAlerts = false;
+      container.read(settingsVersionProvider.notifier).bump();
+      await tester.pumpAndSettle();
+      expect(find.text('تنبيهات انخفاض المخزون'), findsNothing);
+      expect(find.text('حليب مجفف'), findsNothing);
+    },
+  );
+}
+
+class _DynamicStubInventoryRepo implements InventoryRepository {
+  _DynamicStubInventoryRepo(this._withLowStock);
+
+  final bool Function() _withLowStock;
+
+  @override
+  Future<List<ProductStockSummary>> getStockSummaries({
+    String? searchQuery,
+    bool activeOnly = true,
+    int? warehouseId,
+    dynamic tx,
+  }) async {
+    final low = _withLowStock();
+    return <ProductStockSummary>[
+      ProductStockSummary(
+        productId: 1,
+        productName: 'حليب مجفف',
+        productType: ProductType.saleable,
+        unitName: 'علبة',
+        currentBalance: ScaledQuantity.fromInt(low ? 2 : 20),
+        lowStockThreshold: ScaledQuantity.fromInt(5),
+        hasOpeningBalance: true,
+        isLowStock: low,
+        isActive: true,
+      ),
+    ];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _ToggleableSettingsRepo implements SettingsRepository {
-  _ToggleableSettingsRepo(this._readEnabled);
+  _ToggleableSettingsRepo(this._readEnabled, {this.readLowStockAlertsEnabled});
 
   final bool Function() _readEnabled;
+  final bool Function()? readLowStockAlertsEnabled;
 
   @override
   Future<AppSettingsState> getAppSettings() async => AppSettingsState(
@@ -284,6 +393,7 @@ class _ToggleableSettingsRepo implements SettingsRepository {
     currency: 'YER',
     schemaVersion: 2,
     enableCentralWorkingDate: _readEnabled(),
+    enableLowStockAlerts: readLowStockAlertsEnabled?.call() ?? true,
   );
 
   @override

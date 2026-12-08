@@ -13,6 +13,7 @@ class HomeDashboardSummary {
     required this.activeUserDisplayName,
     this.lastBackupAt,
     this.enableCentralWorkingDate = true,
+    this.enableLowStockAlerts = true,
   });
 
   final Money cashBalance;
@@ -21,6 +22,7 @@ class HomeDashboardSummary {
   final String activeUserDisplayName;
   final DateTime? lastBackupAt;
   final bool enableCentralWorkingDate;
+  final bool enableLowStockAlerts;
 
   @override
   bool operator ==(Object other) =>
@@ -31,7 +33,8 @@ class HomeDashboardSummary {
           _listEquals(other.lowStockAlerts, lowStockAlerts) &&
           other.activeUserDisplayName == activeUserDisplayName &&
           other.lastBackupAt == lastBackupAt &&
-          other.enableCentralWorkingDate == enableCentralWorkingDate;
+          other.enableCentralWorkingDate == enableCentralWorkingDate &&
+          other.enableLowStockAlerts == enableLowStockAlerts;
 
   @override
   int get hashCode => Object.hash(
@@ -41,6 +44,7 @@ class HomeDashboardSummary {
     activeUserDisplayName,
     lastBackupAt,
     enableCentralWorkingDate,
+    enableLowStockAlerts,
   );
 }
 

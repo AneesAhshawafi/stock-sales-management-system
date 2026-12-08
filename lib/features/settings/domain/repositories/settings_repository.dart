@@ -55,4 +55,7 @@ abstract interface class SettingsRepository {
 
   /// Sets `enable_operation_date_reminder` in `app_settings`.
   Future<void> setEnableOperationDateReminder(bool enabled);
+
+  /// Sets `enable_low_stock_alerts` in `app_settings`.
+  Future<void> setEnableLowStockAlerts(bool enabled);
 }

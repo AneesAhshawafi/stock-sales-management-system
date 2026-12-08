@@ -10,6 +10,7 @@ class AppSettingsState {
     this.salesWarehouseId = 1,
     this.enableCentralWorkingDate = true,
     this.enableOperationDateReminder = true,
+    this.enableLowStockAlerts = true,
   });
 
   final int activeUserId;
@@ -21,6 +22,7 @@ class AppSettingsState {
   final int salesWarehouseId;
   final bool enableCentralWorkingDate;
   final bool enableOperationDateReminder;
+  final bool enableLowStockAlerts;
 
   AppSettingsState copyWith({
     int? activeUserId,
@@ -33,6 +35,7 @@ class AppSettingsState {
     int? salesWarehouseId,
     bool? enableCentralWorkingDate,
     bool? enableOperationDateReminder,
+    bool? enableLowStockAlerts,
   }) {
     return AppSettingsState(
       activeUserId: activeUserId ?? this.activeUserId,
@@ -49,6 +52,7 @@ class AppSettingsState {
           enableCentralWorkingDate ?? this.enableCentralWorkingDate,
       enableOperationDateReminder:
           enableOperationDateReminder ?? this.enableOperationDateReminder,
+      enableLowStockAlerts: enableLowStockAlerts ?? this.enableLowStockAlerts,
     );
   }
 
@@ -64,7 +68,8 @@ class AppSettingsState {
           other.lastBackupAt == lastBackupAt &&
           other.salesWarehouseId == salesWarehouseId &&
           other.enableCentralWorkingDate == enableCentralWorkingDate &&
-          other.enableOperationDateReminder == enableOperationDateReminder;
+          other.enableOperationDateReminder == enableOperationDateReminder &&
+          other.enableLowStockAlerts == enableLowStockAlerts;
 
   @override
   int get hashCode => Object.hash(
@@ -77,5 +82,6 @@ class AppSettingsState {
     salesWarehouseId,
     enableCentralWorkingDate,
     enableOperationDateReminder,
+    enableLowStockAlerts,
   );
 }

@@ -1,5 +1,6 @@
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/get_current_cash_balance_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/product_stock_summary.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_stock_summaries_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_app_settings_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_users_usecase.dart';
@@ -32,9 +33,11 @@ class GetHomeDashboardSummaryUseCase {
     final settings = await settingsFuture;
     final users = await usersFuture;
 
-    final lowStockAlerts = stockSummaries
-        .where((item) => item.isLowStock)
-        .toList(growable: false);
+    final lowStockAlerts = settings.enableLowStockAlerts
+        ? stockSummaries
+              .where((item) => item.isLowStock)
+              .toList(growable: false)
+        : const <ProductStockSummary>[];
 
     var activeUserDisplayName = LocalUser.defaultPrimaryDisplayName;
     for (final user in users) {
@@ -51,6 +54,7 @@ class GetHomeDashboardSummaryUseCase {
       activeUserDisplayName: activeUserDisplayName,
       lastBackupAt: settings.lastBackupAt,
       enableCentralWorkingDate: settings.enableCentralWorkingDate,
+      enableLowStockAlerts: settings.enableLowStockAlerts,
     );
   }
 }

@@ -107,6 +107,11 @@ class _InMemorySettingsRepository implements SettingsRepository {
   }
 
   @override
+  Future<void> setEnableLowStockAlerts(bool enabled) async {
+    settings = settings.copyWith(enableLowStockAlerts: enabled);
+  }
+
+  @override
   Future<LocalUser> setUserActive({
     required int userId,
     required bool isActive,

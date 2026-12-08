@@ -11,6 +11,7 @@ import '../../features/settings/domain/usecases/get_users_usecase.dart';
 import '../../features/settings/domain/usecases/rename_user_usecase.dart';
 import '../../features/settings/domain/usecases/set_active_user_usecase.dart';
 import '../../features/settings/domain/usecases/set_central_working_date_enabled_usecase.dart';
+import '../../features/settings/domain/usecases/set_low_stock_alerts_enabled_usecase.dart';
 import '../../features/settings/domain/usecases/set_operation_date_reminder_enabled_usecase.dart';
 import '../../features/settings/domain/usecases/set_require_receipt_document_usecase.dart';
 import '../../features/settings/domain/usecases/set_sales_warehouse_usecase.dart';
@@ -123,6 +124,13 @@ final setOperationDateReminderEnabledUseCaseProvider =
       return SetOperationDateReminderEnabledUseCase(repository);
     }, retry: _noRetry);
 
+/// Provides [SetLowStockAlertsEnabledUseCase].
+final setLowStockAlertsEnabledUseCaseProvider =
+    FutureProvider<SetLowStockAlertsEnabledUseCase>((ref) async {
+      final repository = await ref.watch(settingsRepositoryProvider.future);
+      return SetLowStockAlertsEnabledUseCase(repository);
+    }, retry: _noRetry);
+
 /// Resolves whether the first-launch onboarding has been completed.
 final onboardingCompletedProvider = FutureProvider<bool>((ref) async {
   ref.watch(settingsVersionProvider);
@@ -153,4 +161,12 @@ final enableOperationDateReminderProvider = FutureProvider<bool>((ref) async {
   final getSettings = await ref.watch(getAppSettingsUseCaseProvider.future);
   final state = await getSettings();
   return state.enableOperationDateReminder;
+}, retry: _noRetry);
+
+/// Resolves whether low-stock alerts are enabled across Home and Inventory.
+final enableLowStockAlertsProvider = FutureProvider<bool>((ref) async {
+  ref.watch(settingsVersionProvider);
+  final getSettings = await ref.watch(getAppSettingsUseCaseProvider.future);
+  final state = await getSettings();
+  return state.enableLowStockAlerts;
 }, retry: _noRetry);

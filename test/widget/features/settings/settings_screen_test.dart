@@ -169,6 +169,11 @@ class _InMemorySettingsRepository implements SettingsRepository {
   }
 
   @override
+  Future<void> setEnableLowStockAlerts(bool enabled) async {
+    settings = settings.copyWith(enableLowStockAlerts: enabled);
+  }
+
+  @override
   Future<LocalUser> setUserActive({
     required int userId,
     required bool isActive,
@@ -294,7 +299,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final switches = find.byType(Switch);
-      expect(switches, findsNWidgets(3));
+      expect(switches, findsNWidgets(4));
 
       expect(tester.widget<Switch>(switches.at(0)).value, isFalse);
       await tester.tap(switches.at(0));
@@ -311,6 +316,18 @@ void main() {
       await tester.tap(switches.at(2));
       await tester.pumpAndSettle();
       expect(repo.settings.enableOperationDateReminder, isFalse);
+
+      await tester.scrollUntilVisible(
+        find.text('تنبيهات انخفاض المخزون'),
+        200,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Switch>(switches.at(3)).value, isTrue);
+      await tester.tap(switches.at(3));
+      await tester.pumpAndSettle();
+      expect(repo.settings.enableLowStockAlerts, isFalse);
 
       // Scroll to system info card at bottom.
       await tester.scrollUntilVisible(

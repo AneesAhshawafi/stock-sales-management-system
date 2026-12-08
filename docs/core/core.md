@@ -150,7 +150,7 @@
 ### البيانات الأولية (`seedStatements` + الترقية v2)
 - مستخدم رقم `1`: `'المستخدم الرئيسي'` (`is_active = 1`).
 - مخزن افتراضي رقم `1`: `'المخزن الرئيسي'` (`is_default = 1`).
-- إعدادات: `currency = 'YER'`, `schema_version = '2'`, `active_user_id = '1'`, `require_receipt_document = 'false'`, `sales_warehouse_id = '1'`, `enable_central_working_date = 'true'`, `enable_operation_date_reminder = 'true'`. (يُضاف `onboarding_completed` لاحقاً عند إتمام شاشة الترحيب، و`last_backup_at` عند النسخ الاحتياطي).
+- إعدادات: `currency = 'YER'`, `schema_version = '2'`, `active_user_id = '1'`, `require_receipt_document = 'false'`, `sales_warehouse_id = '1'`, `enable_central_working_date = 'true'`, `enable_operation_date_reminder = 'true'`, `enable_low_stock_alerts = 'true'` *(مفتاح `AppSettingKeys.enableLowStockAlerts` للتحكم المركزي بتنبيهات انخفاض المخزون من الإعدادات)*. (يُضاف `onboarding_completed` لاحقاً عند إتمام شاشة الترحيب، و`last_backup_at` عند النسخ الاحتياطي).
 
 ---
 

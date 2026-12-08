@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/inventory_providers.dart';
+import 'package:stock_sales_management_system/core/di/settings_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_colors.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_spacing.dart';
@@ -49,51 +50,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   }
 
   Future<void> _showCreateWarehouseDialog() async {
-    final controller = TextEditingController();
-    String? errorText;
     final created = await showDialog<Warehouse>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('إضافة مخزن جديد'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: 'اسم المخزن',
-              hintText: 'مثال: مخزن الفرع الثاني',
-              errorText: errorText,
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  final useCase = await ref.read(
-                    createWarehouseUseCaseProvider.future,
-                  );
-                  final createdWarehouse = await useCase(controller.text);
-                  if (!dialogContext.mounted) return;
-                  Navigator.of(dialogContext).pop(createdWarehouse);
-                } on AppFailure catch (failure) {
-                  setDialogState(() => errorText = failure.message);
-                } catch (_) {
-                  setDialogState(
-                    () => errorText = AppErrorMessages.transactionAborted,
-                  );
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
+      builder: (dialogContext) => _WarehouseNameDialog(
+        title: 'إضافة مخزن جديد',
+        hintText: 'مثال: مخزن الفرع الثاني',
+        onSubmit: (rawName) async {
+          final useCase = await ref.read(createWarehouseUseCaseProvider.future);
+          return useCase(rawName);
+        },
       ),
     );
-    controller.dispose();
     if (created == null || !mounted) return;
     ref.read(warehousesVersionProvider.notifier).bump();
     ref
@@ -107,53 +74,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   }
 
   Future<void> _showRenameWarehouseDialog(Warehouse current) async {
-    final controller = TextEditingController(text: current.name);
-    String? errorText;
     final renamed = await showDialog<Warehouse>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('تعديل اسم المخزن'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: 'اسم المخزن',
-              errorText: errorText,
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  final useCase = await ref.read(
-                    renameWarehouseUseCaseProvider.future,
-                  );
-                  final updated = await useCase(
-                    warehouseId: current.id,
-                    rawName: controller.text,
-                  );
-                  if (!dialogContext.mounted) return;
-                  Navigator.of(dialogContext).pop(updated);
-                } on AppFailure catch (failure) {
-                  setDialogState(() => errorText = failure.message);
-                } catch (_) {
-                  setDialogState(
-                    () => errorText = AppErrorMessages.transactionAborted,
-                  );
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
-        ),
+      builder: (dialogContext) => _WarehouseNameDialog(
+        title: 'تعديل اسم المخزن',
+        initialName: current.name,
+        onSubmit: (rawName) async {
+          final useCase = await ref.read(renameWarehouseUseCaseProvider.future);
+          return useCase(warehouseId: current.id, rawName: rawName);
+        },
       ),
     );
-    controller.dispose();
     if (renamed == null || !mounted) return;
     ref.read(warehousesVersionProvider.notifier).bump();
     invalidateInventoryProviders(ref);
@@ -170,6 +101,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final selectedWarehouseId = ref.watch(selectedInventoryWarehouseIdProvider);
     final warehousesAsync = ref.watch(inventoryWarehousesProvider);
     final summariesAsync = ref.watch(stockSummariesProvider);
+    final lowStockAlertsEnabled =
+        ref.watch(enableLowStockAlertsProvider).value ?? true;
 
     final warehouses =
         warehousesAsync.value ??
@@ -434,6 +367,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     child: _AvailableQuantitiesStrip(
                       warehouseName: currentWarehouse.name,
                       summaries: summaries,
+                      showLowStockAlerts: lowStockAlertsEnabled,
                     ),
                   ),
                 ),
@@ -452,6 +386,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       final summary = summaries[index];
                       return _ProductStockCard(
                         summary: summary,
+                        showLowStockAlerts: lowStockAlertsEnabled,
                         onTap: () => _openScreen(
                           StockLedgerScreen(
                             initialProductId: summary.productId,
@@ -476,10 +411,12 @@ class _AvailableQuantitiesStrip extends StatelessWidget {
   const _AvailableQuantitiesStrip({
     required this.warehouseName,
     required this.summaries,
+    this.showLowStockAlerts = true,
   });
 
   final String warehouseName;
   final List<ProductStockSummary> summaries;
+  final bool showLowStockAlerts;
 
   @override
   Widget build(BuildContext context) {
@@ -508,31 +445,39 @@ class _AvailableQuantitiesStrip extends StatelessWidget {
                 children: <Widget>[
                   for (var i = 0; i < summaries.length; i++) ...[
                     if (i > 0) const SizedBox(width: AppSpacing.sm),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.controlRadius,
-                        ),
-                        border: Border.all(
-                          color: summaries[i].isLowStock
-                              ? AppColors.warning
-                              : AppColors.border,
-                        ),
-                      ),
-                      child: Text(
-                        '${summaries[i].productName} • ${summaries[i].currentBalance.toDisplayString()} ${summaries[i].unitName}',
-                        style: AppTypography.asTabular(AppTypography.labelSmall)
-                            .copyWith(
-                              color: summaries[i].isLowStock
-                                  ? AppColors.warning
-                                  : AppColors.textPrimary,
+                    Builder(
+                      builder: (context) {
+                        final highlightLow =
+                            showLowStockAlerts && summaries[i].isLowStock;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.card,
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.controlRadius,
                             ),
-                      ),
+                            border: Border.all(
+                              color: highlightLow
+                                  ? AppColors.warning
+                                  : AppColors.border,
+                            ),
+                          ),
+                          child: Text(
+                            '${summaries[i].productName} • ${summaries[i].currentBalance.toDisplayString()} ${summaries[i].unitName}',
+                            style:
+                                AppTypography.asTabular(
+                                  AppTypography.labelSmall,
+                                ).copyWith(
+                                  color: highlightLow
+                                      ? AppColors.warning
+                                      : AppColors.textPrimary,
+                                ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ],
@@ -546,13 +491,19 @@ class _AvailableQuantitiesStrip extends StatelessWidget {
 }
 
 class _ProductStockCard extends StatelessWidget {
-  const _ProductStockCard({required this.summary, required this.onTap});
+  const _ProductStockCard({
+    required this.summary,
+    required this.onTap,
+    this.showLowStockAlerts = true,
+  });
 
   final ProductStockSummary summary;
   final VoidCallback onTap;
+  final bool showLowStockAlerts;
 
   @override
   Widget build(BuildContext context) {
+    final highlightLow = showLowStockAlerts && summary.isLowStock;
     return AppCard(
       onTap: onTap,
       child: Column(
@@ -593,7 +544,7 @@ class _ProductStockCard extends StatelessWidget {
                 child: Text(
                   '${summary.currentBalance.toDisplayString()} ${summary.unitName}',
                   style: AppTypography.numericMedium.copyWith(
-                    color: summary.isLowStock
+                    color: highlightLow
                         ? AppColors.warning
                         : AppColors.textPrimary,
                   ),
@@ -601,7 +552,7 @@ class _ProductStockCard extends StatelessWidget {
               ),
             ],
           ),
-          if (summary.isLowStock ||
+          if (highlightLow ||
               !summary.hasOpeningBalance ||
               summary.lowStockThreshold != null) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -610,7 +561,7 @@ class _ProductStockCard extends StatelessWidget {
               runSpacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                if (summary.isLowStock) const SemanticBadge.lowStock(),
+                if (highlightLow) const SemanticBadge.lowStock(),
                 if (!summary.hasOpeningBalance)
                   const SemanticBadge(
                     label: 'بدون رصيد افتتاحي',
@@ -627,6 +578,95 @@ class _ProductStockCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _WarehouseNameDialog extends StatefulWidget {
+  const _WarehouseNameDialog({
+    required this.title,
+    required this.onSubmit,
+    this.initialName = '',
+    this.hintText,
+  });
+
+  final String title;
+  final String initialName;
+  final String? hintText;
+  final Future<Warehouse> Function(String rawName) onSubmit;
+
+  @override
+  State<_WarehouseNameDialog> createState() => _WarehouseNameDialogState();
+}
+
+class _WarehouseNameDialogState extends State<_WarehouseNameDialog> {
+  late final TextEditingController _controller;
+  String? _errorText;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSaving) return;
+    setState(() {
+      _isSaving = true;
+      _errorText = null;
+    });
+    try {
+      final result = await widget.onSubmit(_controller.text);
+      if (!mounted) return;
+      Navigator.of(context).pop(result);
+    } on AppFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorText = failure.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorText = AppErrorMessages.transactionAborted;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        enabled: !_isSaving,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: 'اسم المخزن',
+          hintText: widget.hintText,
+          errorText: _errorText,
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _submit,
+          child: const Text('حفظ'),
+        ),
+      ],
     );
   }
 }
