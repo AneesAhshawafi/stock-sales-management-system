@@ -30,8 +30,9 @@
   - `transaction_runner.dart` — `TransactionContext` و`TransactionRunner`
 - **البيانات وقاعدة البيانات (`lib/core/data/` و `lib/core/database/`):**
   - `app_paths.dart` — `AppRootDirectoryProvider`, `PathProviderRootDirectoryProvider`, `AppPaths`
-  - `database_schema_v1.dart` — `DbTables`, `AppSettingKeys`, `DatabaseSchemaV1`
-  - `app_database.dart` — `AppDatabase`, `SqliteTransactionContext`, `SqliteTransactionRunner`
+  - `database_schema_v1.dart` — `DbTables` (`v1Tables` + `all`), `AppSettingKeys`, `DatabaseSchemaV1`
+  - `database_schema_v2.dart` — `DatabaseSchemaV2` (`version = 2`, الترحيل التلقائي `v1 -> v2`, المخزن الرئيسي رقم `1`)
+  - `app_database.dart` — `AppDatabase` (الافتراضي `v2` مع `DatabaseSchemaV2.upgrade`), `SqliteTransactionContext`, `SqliteTransactionRunner`
 - **حقن الاعتماديات (`lib/core/di/`):**
   - `core_providers.dart` + ملف `<feature>_providers.dart` لكل فتشر.
 - **التوجيه والهيكل والسمة (`lib/core/router/` و `lib/core/presentation/`):**
@@ -95,13 +96,15 @@
 | `DuplicateProductFailure` | `duplicate_product` | `يوجد منتج آخر بنفس الاسم.` |
 | `UnitRequiredFailure` | `unit_required` | `اختر وحدة القياس.` |
 | `DuplicateUnitFailure` | `duplicate_unit` | `وحدة القياس موجودة مسبقاً.` |
+| `EmptyWarehouseNameFailure` | `empty_warehouse_name` | `أدخل اسم المخزن.` |
+| `DuplicateWarehouseFailure` | `duplicate_warehouse` | `يوجد مخزن آخر بنفس الاسم.` |
 | `InvalidQuantityFailure` | `invalid_quantity` | `أدخل كمية أكبر من صفر.` |
 | `InvalidAmountFailure` | `invalid_amount` | `أدخل مبلغاً أكبر من صفر.` |
 | `InvalidPriceFailure` | `invalid_price` | `أدخل سعر بيع صالحاً أكبر من صفر.` |
 | `EmptyInvoiceFailure` | `empty_invoice` | `أضف صنفاً واحداً على الأقل إلى الفاتورة.` |
 | `ValidationFailure` | `validation_error` | (مخصصة) |
 | `InsufficientStockFailure` | `insufficient_stock` | `الكمية المطلوبة أكبر من الرصيد المتاح.` |
-| `InsufficientCashFailure` | `insufficient_cash` | `المبلغ أكبر من رصيد الخزنة.` |
+| `InsufficientCashFailure` | `insufficient_cash` | `المبلغ أكبر من رصيد الخزنة.` *(يحمل أيضاً `availableBalance`, `requestedAmount`, `occurredAt`)* |
 | `ConsumableNotSaleableFailure` | `consumable_not_saleable` | `لا يمكن بيع هذا المنتج لأنه مصنف كمستلزم استهلاكي.` |
 | `InactiveEntityFailure` | `inactive_entity` | `هذا السجل معطل ولا يمكن استخدامه في عمليات جديدة.` |
 | `DuplicateOpeningBalanceFailure` | `duplicate_opening_balance` | حسب `OpeningBalanceTarget` (`product` / `cashbox`) |
@@ -118,33 +121,35 @@
 
 ---
 
-## 5. قاعدة البيانات `DatabaseSchemaV1` (`database_schema_v1.dart` و `app_database.dart`)
+## 5. قاعدة البيانات `DatabaseSchemaV1` و `DatabaseSchemaV2` (`database_schema_v1.dart`, `database_schema_v2.dart`, `app_database.dart`)
 
-- **تهيئة `AppDatabase`:** يفعّل `PRAGMA foreign_keys = ON;`, و`PRAGMA journal_mode = WAL;`, `PRAGMA synchronous = NORMAL;`, `PRAGMA busy_timeout = 5000;` (مع استثناء WAL للمسارات داخل الذاكرة `inMemoryDatabasePath`).
+- **تهيئة `AppDatabase`:** يفعّل `PRAGMA foreign_keys = ON;` في `onOpen` (كي تعمل إعادة بناء الجداول داخل `onUpgrade` بأمان قبل إعادة التحقق بـ `PRAGMA foreign_key_check`), و`PRAGMA journal_mode = WAL;`, `PRAGMA synchronous = NORMAL;`, `PRAGMA busy_timeout = 5000;` في `onConfigure` (مع استثناء WAL للمسارات داخل الذاكرة `inMemoryDatabasePath`).
 - **أمان المعاملات المتداخلة (`SqliteTransactionRunner`):** يتتبع المعاملة النشطة عبر `Zone`؛ أي استدعاء `runInTransaction` متداخل يفتح SQLite `SAVEPOINT` بدلاً من استدعاء `db.transaction` المتداخل (لتفادي deadlock في `sqflite`).
-- **قاعدة صارمة:** جميع الجداول العشرة تستخدم **`INTEGER` و `TEXT` فقط — صفر أعمدة `REAL`**.
+- **قاعدة صارمة:** جميع الجداول الـ 11 تستخدم **`INTEGER` و `TEXT` فقط — صفر أعمدة `REAL`**.
 
-### ملخص الجداول العشرة (`DbTables`)
+### ملخص الجداول الـ 11 (`DbTables` — Schema v2)
 1. `units`: `(id, name, is_active, created_at)` + فهرس فريد `idx_units_name_unique` على `lower(trim(name))`.
 2. `products`: `(id, name, product_type ['saleable'|'consumable'], unit_id -> units, selling_price_minor, low_stock_threshold, is_active, created_at, updated_at)` + قيد `product_type != 'consumable' OR selling_price_minor IS NULL`.
 3. `users`: `(id, display_name, is_active)`.
-4. `sales`: `(id, invoice_number [UNIQUE], occurred_at, created_by -> users, status ['draft'|'posted'|'reversed'], total_minor, created_at)`.
-5. `sale_lines`: `(id, sale_id -> sales, product_id -> products, quantity, unit_price_minor, line_total_minor)`.
-6. `stock_movements`: `(id, movement_type ['opening'|'receipt'|'issue'|'sale'|'correction'], direction ['in'|'out'], occurred_at, description, document_number, sale_id -> sales [UNIQUE], reversed_id -> stock_movements [UNIQUE], created_by -> users, status ['draft'|'posted'|'reversed'], created_at)`.
-7. `stock_movement_lines`: `(id, movement_id -> stock_movements, product_id -> products, quantity >= 0, line_description)`.
-8. `cash_transactions`: `(id, transaction_type ['opening'|'sale'|'expense'|'bank_deposit'|'correction'], direction ['in'|'out'], occurred_at, amount_minor >= 0, description, sale_id -> sales [UNIQUE], reversed_id -> cash_transactions [UNIQUE], balance_before_minor, balance_after_minor, created_by -> users, status ['draft'|'posted'|'reversed'], created_at)` + فهرس جزئي فريد `idx_cash_transactions_single_opening`.
-9. `documents`: `(id, stock_movement_id, cash_transaction_id, sale_id, document_type, file_path, original_file_name, created_at)` + قيد XOR (مفتاح أب واحد فقط غير فارغ) + فهرس `UNIQUE` لكل مفتاح أب.
-10. `app_settings`: `(key PRIMARY KEY, value)`.
+4. `warehouses` *(v2)*: `(id, name, is_default, is_active, created_at, updated_at)` + فهرس فريد `idx_warehouses_name_unique`؛ البذرة الأولية `(1, 'المخزن الرئيسي', 1, 1)`.
+5. `sales`: `(id, invoice_number [UNIQUE], warehouse_id -> warehouses [DEFAULT 1], occurred_at, created_by -> users, status ['draft'|'posted'|'reversed'], total_minor, created_at)`.
+6. `sale_lines`: `(id, sale_id -> sales, product_id -> products, quantity, unit_price_minor, line_total_minor)`.
+7. `stock_movements`: `(id, movement_type ['opening'|'receipt'|'issue'|'sale'|'transfer'|'correction'], direction ['in'|'out'], warehouse_id -> warehouses [DEFAULT 1], target_warehouse_id -> warehouses, occurred_at, description, document_number, sale_id -> sales [UNIQUE], reversed_id -> stock_movements [UNIQUE], created_by -> users, status ['draft'|'posted'|'reversed'], created_at)`.
+8. `stock_movement_lines`: `(id, movement_id -> stock_movements, product_id -> products, quantity >= 0, line_description)`.
+9. `cash_transactions`: `(id, transaction_type ['opening'|'sale'|'expense'|'bank_deposit'|'correction'], direction ['in'|'out'], occurred_at, amount_minor >= 0, description, sale_id -> sales [UNIQUE], reversed_id -> cash_transactions [UNIQUE], balance_before_minor, balance_after_minor, created_by -> users, status ['draft'|'posted'|'reversed'], created_at)` + فهرس جزئي فريد `idx_cash_transactions_single_opening`.
+10. `documents`: `(id, stock_movement_id, cash_transaction_id, sale_id, document_type, file_path, original_file_name, created_at)` + قيد XOR (مفتاح أب واحد فقط غير فارغ) + **فهارس غير فريدة** منذ `v2` لإتاحة عدد غير محدود من الصور لكل عملية.
+11. `app_settings`: `(key PRIMARY KEY, value)`.
 
 ### الـ Triggers المدمجة (11 Trigger)
 - منع `quantity = 0` في `stock_movement_lines` لغير `movement_type = 'opening'` (3 Triggers).
-- منع وجود أكثر من رصيد افتتاحي واحد (`posted` أو `reversed`) لكل `product_id` (3 Triggers).
+- منع وجود أكثر من رصيد افتتاحي واحد (`posted` أو `reversed`) لكل **`(product_id, warehouse_id)`** منذ `v2` (3 Triggers).
 - منع `amount_minor <= 0` في `cash_transactions` لغير `transaction_type = 'opening'` (2 Triggers).
 - منع بيع أو تعديل نوع منتج مباع إلى `consumable` في `sale_lines` و`products` (3 Triggers).
 
-### البيانات الأولية (`seedStatements`)
+### البيانات الأولية (`seedStatements` + الترقية v2)
 - مستخدم رقم `1`: `'المستخدم الرئيسي'` (`is_active = 1`).
-- إعدادات: `currency = 'YER'`, `schema_version = '1'`, `active_user_id = '1'`, `require_receipt_document = 'false'`. (يُضاف `onboarding_completed` لاحقاً عند إتمام شاشة الترحيب، و`last_backup_at` عند النسخ الاحتياطي).
+- مخزن افتراضي رقم `1`: `'المخزن الرئيسي'` (`is_default = 1`).
+- إعدادات: `currency = 'YER'`, `schema_version = '2'`, `active_user_id = '1'`, `require_receipt_document = 'false'`, `sales_warehouse_id = '1'`, `enable_central_working_date = 'true'`, `enable_operation_date_reminder = 'true'`. (يُضاف `onboarding_completed` لاحقاً عند إتمام شاشة الترحيب، و`last_backup_at` عند النسخ الاحتياطي).
 
 ---
 
@@ -161,7 +166,8 @@
   - `cashboxVersionProvider` (حركات الخزنة)
   - `salesVersionProvider` (فواتير المبيعات)
   - `settingsVersionProvider` (المستخدمون وإعدادات التشغيل)
-  - `bumpAllDataVersions(Ref ref)`: يرفع العدادات الخمسة دفعة واحدة (يُستخدم بعد استعادة نسخة احتياطية).
+  - `warehousesVersionProvider` (إنشاء أو إعادة تسمية المخازن)
+  - `bumpAllDataVersions(Ref ref)`: يرفع العدادات الستة دفعة واحدة (يُستخدم بعد استعادة نسخة احتياطية).
 
 ---
 
@@ -187,7 +193,7 @@
 - **ملفات الاختبار:**
   - `test/architecture_check_test.dart`, `test/smoke_test.dart`, `test/p1_assets_and_icons_test.dart`, `test/widget/app_shell_test.dart`
   - `test/unit/core/`: `app_failure_test.dart`, `app_paths_test.dart`, `clock_and_iso_date_test.dart`, `local_user_test.dart`, `money_test.dart`, `scaled_quantity_test.dart`
-  - `test/integration/core/`: `app_database_schema_v1_test.dart`, `core_providers_test.dart`, و`test/integration/e2e_full_lifecycle_test.dart`.
+  - `test/integration/core/`: `app_database_schema_v1_test.dart`, `app_database_schema_v2_test.dart`, `core_providers_test.dart`, و`test/integration/e2e_full_lifecycle_test.dart`.
 - **مزالق للذكاء الاصطناعي:**
   - لا تستخدم `dart format .` على ويندوز إذا كان مجلد `build/` موجوداً بسبب حد `MAX_PATH`؛ استخدم دائماً `dart format lib test tool`.
   - في اختبارات الـ Widget التي تشغّل `StockSalesApp()` دون قاعدة بيانات، `onboardingCompletedProvider` يعطي `AsyncError`، ولذلك `showWelcome` يفحص `== false` تحديداً.

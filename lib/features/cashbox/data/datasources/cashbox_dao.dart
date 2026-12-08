@@ -34,7 +34,13 @@ class CashboxDao {
       d.created_at AS doc_created_at
     FROM ${DbTables.cashTransactions} ct
     INNER JOIN ${DbTables.users} u ON u.id = ct.created_by
-    LEFT JOIN ${DbTables.documents} d ON d.cash_transaction_id = ct.id
+    LEFT JOIN ${DbTables.documents} d ON d.id = (
+      SELECT d2.id
+      FROM ${DbTables.documents} d2
+      WHERE d2.cash_transaction_id = ct.id
+      ORDER BY d2.id ASC
+      LIMIT 1
+    )
   ''';
 
   Future<int> getActiveUserId({TransactionContext? tx}) async {

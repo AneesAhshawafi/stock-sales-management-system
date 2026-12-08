@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/features/backup_restore/data/repositories/backup_repository_impl.dart';
@@ -176,7 +177,7 @@ void main() {
         archiveBytes,
         fileName: result.fileName,
       );
-      expect(summary.schemaVersion, DatabaseSchemaV1.version);
+      expect(summary.schemaVersion, DatabaseSchemaV2.version);
       expect(summary.documentCount, 1);
       expect(summary.tableRowCounts['products'], 1);
       expect(summary.tableRowCounts['documents'], 1);
@@ -303,7 +304,7 @@ void main() {
         final json = Map<String, Object?>.from(
           jsonDecode(utf8.decode(entry.content as List<int>)) as Map,
         );
-        json['schema_version'] = DatabaseSchemaV1.version + 5;
+        json['schema_version'] = DatabaseSchemaV2.version + 5;
         final bytes = utf8.encode(jsonEncode(json));
         newerArchive.addFile(ArchiveFile(entry.name, bytes.length, bytes));
       } else {
@@ -325,4 +326,103 @@ void main() {
     final db = await appDatabase.database;
     expect(await db.query(DbTables.products), hasLength(1));
   });
+
+  test(
+    'inspects and restores v1 backup on v2 app and auto-upgrades schema to v2',
+    () async {
+      final legacyDir = await Directory.systemTemp.createTemp('ssms_v1_bk_');
+      try {
+        final legacyPaths = AppPaths(legacyDir.path);
+        final legacyDb = AppDatabase(
+          databaseFactory: databaseFactoryFfi,
+          databasePath: legacyPaths.databaseFilePath,
+          version: DatabaseSchemaV1.version,
+        );
+        final rawLegacy = await legacyDb.open();
+        final unitId = await rawLegacy.insert(DbTables.units, <String, Object?>{
+          'name': 'كرتون',
+          'is_active': 1,
+          'created_at': '2026-12-01T09:00:00.000',
+        });
+        await rawLegacy.insert(DbTables.products, <String, Object?>{
+          'name': 'قهوة يمنية',
+          'product_type': 'saleable',
+          'unit_id': unitId,
+          'selling_price_minor': 4500,
+          'is_active': 1,
+          'created_at': '2026-12-01T09:00:00.000',
+          'updated_at': '2026-12-01T09:00:00.000',
+        });
+        await legacyDb.close();
+
+        final dbBytes = await File(legacyPaths.databaseFilePath).readAsBytes();
+        final v1Manifest = BackupManifest(
+          backupFormatVersion: BackupManifest.currentFormatVersion,
+          schemaVersion: DatabaseSchemaV1.version,
+          appVersion: '0.1.0+1',
+          createdAt: DateTime(2026, 12, 1, 10, 0),
+          database: BackupFileDigest(
+            path: BackupManifest.databaseEntryPath,
+            sha256: sha256.convert(dbBytes).toString(),
+            sizeBytes: dbBytes.length,
+          ),
+          documents: const <BackupFileDigest>[],
+        );
+        final manifestBytes = utf8.encode(jsonEncode(v1Manifest.toJson()));
+        final v1Archive = Archive()
+          ..addFile(
+            ArchiveFile(
+              BackupManifest.databaseEntryPath,
+              dbBytes.length,
+              dbBytes,
+            ),
+          )
+          ..addFile(
+            ArchiveFile(
+              BackupManifest.manifestFileName,
+              manifestBytes.length,
+              manifestBytes,
+            ),
+          );
+        final v1ArchiveBytes = Uint8List.fromList(
+          ZipEncoder().encode(v1Archive),
+        );
+
+        final summary = await repository.inspectBackupBytes(
+          v1ArchiveBytes,
+          fileName: 'legacy_v1.ssmsbackup',
+        );
+        expect(summary.schemaVersion, DatabaseSchemaV1.version);
+        expect(summary.tableRowCounts['products'], 1);
+        expect(summary.tableRowCounts.containsKey('warehouses'), isFalse);
+
+        await repository.restoreBackupBytes(
+          v1ArchiveBytes,
+          fileName: 'legacy_v1.ssmsbackup',
+        );
+
+        final restoredDb = await appDatabase.database;
+        expect(
+          (await restoredDb.rawQuery('PRAGMA user_version;'))
+              .single
+              .values
+              .single,
+          DatabaseSchemaV2.version,
+        );
+        final products = await restoredDb.query(DbTables.products);
+        expect(products, hasLength(1));
+        expect(products.single['name'], 'قهوة يمنية');
+        final warehouses = await restoredDb.query(DbTables.warehouses);
+        expect(warehouses, hasLength(1));
+        expect(
+          warehouses.single['name'],
+          DatabaseSchemaV2.defaultWarehouseName,
+        );
+      } finally {
+        if (legacyDir.existsSync()) {
+          await legacyDir.delete(recursive: true);
+        }
+      }
+    },
+  );
 }

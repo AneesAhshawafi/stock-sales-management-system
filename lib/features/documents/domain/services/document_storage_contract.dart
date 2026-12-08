@@ -31,6 +31,11 @@ abstract interface class DocumentStorageContract {
   /// Refuses to delete files inside permanent `documents/` storage.
   Future<void> deleteTempDocument(String tempFilePath);
 
+  /// Deletes a permanent committed file inside `documents/` by its relative
+  /// POSIX path. Should ONLY be invoked after its DB row has been deleted in
+  /// a committed transaction (e.g. when editing operation attachments).
+  Future<void> deleteCommittedDocument(String relativePath);
+
   /// Reads raw bytes from either a temporary file path or a relative POSIX
   /// document path (`documents/...`). Returns `null` if not found.
   Future<Uint8List?> readDocumentBytes(String pathOrRelativePath);

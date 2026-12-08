@@ -79,8 +79,20 @@ class ReportsDao {
       FROM ${DbTables.cashTransactions} ct
       INNER JOIN ${DbTables.users} u ON u.id = ct.created_by
       LEFT JOIN ${DbTables.sales} s ON s.id = ct.sale_id
-      LEFT JOIN ${DbTables.documents} d_ct ON d_ct.cash_transaction_id = ct.id
-      LEFT JOIN ${DbTables.documents} d_sale ON d_sale.sale_id = ct.sale_id
+      LEFT JOIN ${DbTables.documents} d_ct ON d_ct.id = (
+        SELECT d2.id
+        FROM ${DbTables.documents} d2
+        WHERE d2.cash_transaction_id = ct.id
+        ORDER BY d2.id ASC
+        LIMIT 1
+      )
+      LEFT JOIN ${DbTables.documents} d_sale ON d_sale.id = (
+        SELECT d3.id
+        FROM ${DbTables.documents} d3
+        WHERE d3.sale_id = ct.sale_id
+        ORDER BY d3.id ASC
+        LIMIT 1
+      )
       WHERE ct.status IN ('posted', 'reversed')
         AND ct.occurred_at >= ?
         AND ct.occurred_at <= ?
@@ -146,7 +158,13 @@ class ReportsDao {
       INNER JOIN ${DbTables.products} p ON p.id = l.product_id
       INNER JOIN ${DbTables.units} u ON u.id = p.unit_id
       INNER JOIN ${DbTables.users} usr ON usr.id = m.created_by
-      LEFT JOIN ${DbTables.documents} d ON d.stock_movement_id = m.id
+      LEFT JOIN ${DbTables.documents} d ON d.id = (
+        SELECT d4.id
+        FROM ${DbTables.documents} d4
+        WHERE d4.stock_movement_id = m.id
+        ORDER BY d4.id ASC
+        LIMIT 1
+      )
       WHERE m.status IN ('posted', 'reversed')
         AND m.movement_type != 'sale'
         AND m.occurred_at >= ?

@@ -9,8 +9,11 @@ import '../../features/documents/domain/repositories/documents_repository.dart';
 import '../../features/documents/domain/services/document_image_processor.dart';
 import '../../features/documents/domain/services/document_storage_contract.dart';
 import '../../features/documents/domain/usecases/commit_pending_document_usecase.dart';
+import '../../features/documents/domain/usecases/commit_pending_documents_usecase.dart';
+import '../../features/documents/domain/usecases/delete_source_documents_usecase.dart';
 import '../../features/documents/domain/usecases/discard_temp_document_usecase.dart';
 import '../../features/documents/domain/usecases/get_source_document_usecase.dart';
+import '../../features/documents/domain/usecases/get_source_documents_usecase.dart';
 import '../../features/documents/domain/usecases/process_document_image_usecase.dart';
 import '../../features/documents/domain/usecases/read_document_bytes_usecase.dart';
 import '../../features/documents/domain/usecases/resolve_document_path_usecase.dart';
@@ -59,7 +62,7 @@ final documentsDaoProvider = FutureProvider<DocumentsDao>((ref) async {
   return DocumentsDao(appDb);
 }, retry: _noRetry);
 
-/// Provides [DocumentsRepository] enforcing single-attachment DB + disk rules.
+/// Provides [DocumentsRepository] supporting unlimited attachments per operation.
 final documentsRepositoryProvider = FutureProvider<DocumentsRepository>((
   ref,
 ) async {
@@ -104,11 +107,32 @@ final commitPendingDocumentUseCaseProvider =
       return CommitPendingDocumentUseCase(repo);
     }, retry: _noRetry);
 
+/// Provides [CommitPendingDocumentsUseCase].
+final commitPendingDocumentsUseCaseProvider =
+    FutureProvider<CommitPendingDocumentsUseCase>((ref) async {
+      final repo = await ref.watch(documentsRepositoryProvider.future);
+      return CommitPendingDocumentsUseCase(repo);
+    }, retry: _noRetry);
+
 /// Provides [GetSourceDocumentUseCase].
 final getSourceDocumentUseCaseProvider =
     FutureProvider<GetSourceDocumentUseCase>((ref) async {
       final repo = await ref.watch(documentsRepositoryProvider.future);
       return GetSourceDocumentUseCase(repo);
+    }, retry: _noRetry);
+
+/// Provides [GetSourceDocumentsUseCase].
+final getSourceDocumentsUseCaseProvider =
+    FutureProvider<GetSourceDocumentsUseCase>((ref) async {
+      final repo = await ref.watch(documentsRepositoryProvider.future);
+      return GetSourceDocumentsUseCase(repo);
+    }, retry: _noRetry);
+
+/// Provides [DeleteSourceDocumentsUseCase].
+final deleteSourceDocumentsUseCaseProvider =
+    FutureProvider<DeleteSourceDocumentsUseCase>((ref) async {
+      final repo = await ref.watch(documentsRepositoryProvider.future);
+      return DeleteSourceDocumentsUseCase(repo);
     }, retry: _noRetry);
 
 /// Provides [ReadDocumentBytesUseCase].

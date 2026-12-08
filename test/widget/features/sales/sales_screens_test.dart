@@ -290,11 +290,44 @@ class _FakeDocumentsRepository implements DocumentsRepository {
   }) => throw UnimplementedError();
 
   @override
+  Future<List<DocumentAttachment>> saveAllForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<PendingDocumentDraft> drafts,
+    TransactionContext? tx,
+  }) => throw UnimplementedError();
+
+  @override
   Future<DocumentAttachment?> getBySource({
     required DocumentSourceType sourceType,
     required int sourceId,
     TransactionContext? tx,
   }) async => null;
+
+  @override
+  Future<List<DocumentAttachment>> listBySource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    TransactionContext? tx,
+  }) async => const <DocumentAttachment>[];
+
+  @override
+  Future<Map<int, List<DocumentAttachment>>> listBySourceIds({
+    required DocumentSourceType sourceType,
+    required List<int> sourceIds,
+    TransactionContext? tx,
+  }) async => const <int, List<DocumentAttachment>>{};
+
+  @override
+  Future<List<String>> deleteByIdsForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<int> documentIds,
+    TransactionContext? tx,
+  }) async => const <String>[];
+
+  @override
+  Future<void> cleanupCommittedFiles(List<String> relativePaths) async {}
 
   @override
   String resolveAbsolutePath(String relativePath) => relativePath;

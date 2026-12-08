@@ -1,10 +1,11 @@
 import 'package:sqflite/sqflite.dart';
 
-/// Canonical table names in SQLite schema v1.
+/// Canonical table names in SQLite schema.
 abstract final class DbTables {
   static const String units = 'units';
   static const String products = 'products';
   static const String users = 'users';
+  static const String warehouses = 'warehouses';
   static const String stockMovements = 'stock_movements';
   static const String stockMovementLines = 'stock_movement_lines';
   static const String sales = 'sales';
@@ -13,7 +14,8 @@ abstract final class DbTables {
   static const String documents = 'documents';
   static const String appSettings = 'app_settings';
 
-  static const List<String> all = <String>[
+  /// Tables present in schema v1 (used when inspecting v1 backup archives).
+  static const List<String> v1Tables = <String>[
     units,
     products,
     users,
@@ -25,6 +27,8 @@ abstract final class DbTables {
     documents,
     appSettings,
   ];
+
+  static const List<String> all = <String>[...v1Tables, warehouses];
 }
 
 /// Canonical `app_settings` keys and initial default values.
@@ -34,6 +38,10 @@ abstract final class AppSettingKeys {
   static const String activeUserId = 'active_user_id';
   static const String requireReceiptDocument = 'require_receipt_document';
   static const String onboardingCompleted = 'onboarding_completed';
+  static const String salesWarehouseId = 'sales_warehouse_id';
+  static const String enableCentralWorkingDate = 'enable_central_working_date';
+  static const String enableOperationDateReminder =
+      'enable_operation_date_reminder';
 }
 
 /// SQLite DDL, constraints, indexes, triggers, and initial seed data for

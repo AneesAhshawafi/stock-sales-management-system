@@ -95,6 +95,15 @@ void main() {
         throwsA(isA<DocumentStorageFailure>()),
       );
       expect(outsideFile.existsSync(), isTrue);
+
+      // Explicit committed delete removes permanent file safely after commit,
+      // while rejecting path traversal outside `documents/`.
+      await expectLater(
+        storage.deleteCommittedDocument('documents/../secret.jpg'),
+        throwsA(isA<DocumentStorageFailure>()),
+      );
+      await storage.deleteCommittedDocument(relativePath);
+      expect(File(absPath).existsSync(), isFalse);
     });
 
     test(

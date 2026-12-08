@@ -5,8 +5,8 @@
 ---
 
 ## 1. حدود المسؤولية (Ownership)
-- **تملك:** جدول `documents`، واجهة `DocumentScannerEditorScreen`، شبكة القص `DocumentCornerCropper`، ويدجت الإرفاق `DocumentAttachmentField`، ونافذة المعاينة `DocumentPreviewDialog`، ومعالج الصور المحلي `OfflineDocumentImageProcessor`، ومخزن الملفات `LocalDocumentStorage`.
-- **لا تملك:** صلاحية حذف مستندات دائمة بعد التثبيت (المستندات المثبّتة غير قابلة للحذف وتُنسخ داخل `.ssmsbackup`).
+- **تملك:** جدول `documents`، واجهة `DocumentScannerEditorScreen`، شبكة القص `DocumentCornerCropper`، ويدجت الإرفاق المفرد `DocumentAttachmentField` والمتعدد `MultiDocumentAttachmentField`، ونافذة المعاينة `DocumentPreviewDialog` (مع دعم المعرض Swipe)، ومعالج الصور المحلي `OfflineDocumentImageProcessor`، ومخزن الملفات `LocalDocumentStorage`.
+- **تنظيم الحذف الدائم:** تحظر حذف الملفات الدائمة عبر `deleteTempDocument`، وتوفر `deleteCommittedDocument` / `DeleteSourceDocumentsUseCase` لحذف مرفقات عملية مُعدّلة فقط بعد نجاح معاملة SQLite.
 
 ---
 
@@ -16,7 +16,7 @@
   - `entities/`: `document_attachment.dart`, `document_corner_points.dart` (`DocumentPoint`, `DocumentCornerPoints`), `document_edit_params.dart`, `document_source_type.dart`, `document_type.dart`, `pending_document_draft.dart`
   - `repositories/`: `documents_repository.dart`
   - `services/`: `document_image_processor.dart`, `document_storage_contract.dart`
-  - `usecases/`: `process_document_image_usecase.dart`, `stage_temporary_document_usecase.dart`, `discard_temp_document_usecase.dart`, `commit_pending_document_usecase.dart`, `get_source_document_usecase.dart`, `read_document_bytes_usecase.dart`, `resolve_document_path_usecase.dart`
+  - `usecases/`: `process_document_image_usecase.dart`, `stage_temporary_document_usecase.dart`, `discard_temp_document_usecase.dart`, `commit_pending_document_usecase.dart`, `commit_pending_documents_usecase.dart`, `get_source_document_usecase.dart`, `get_source_documents_usecase.dart`, `delete_source_documents_usecase.dart`, `read_document_bytes_usecase.dart`, `resolve_document_path_usecase.dart`
 - **Data (`lib/features/documents/data/`):**
   - `datasources/`: `documents_dao.dart`
   - `repositories/`: `documents_repository_impl.dart`
@@ -25,7 +25,7 @@
 - **Presentation (`lib/features/documents/presentation/`):**
   - `screens/`: `document_scanner_editor_screen.dart`
   - `services/`: `document_media_picker.dart`
-  - `widgets/`: `document_attachment_field.dart`, `document_crop_overlay.dart` (`DocumentCornerCropper`), `document_preview_dialog.dart`
+  - `widgets/`: `document_attachment_field.dart`, `multi_document_attachment_field.dart`, `document_crop_overlay.dart` (`DocumentCornerCropper`), `document_preview_dialog.dart` (`DocumentPreviewDialog.show` & `DocumentPreviewDialog.showGallery`)
 
 ---
 
@@ -55,8 +55,9 @@
 - `ProcessDocumentImageUseCase`: ينفذ التحويل المنظوري/التدوير/التعديل الضوئي عبر `DocumentImageProcessor` (`OfflineDocumentImageProcessor`).
 - `StageTemporaryDocumentUseCase`: يحفظ البايتات في مجلد مؤقت ويُرجع المسار المؤقت.
 - `DiscardTempDocumentUseCase`: يحذف الملف المؤقت فقط (ويرفض أي مسار داخل `documents/` الدائمة).
-- `CommitPendingDocumentUseCase`: يثبت `PendingDocumentDraft` لعملية (`sourceType`, `sourceId`) داخل `TransactionContext tx` عبر `DocumentsRepository.saveForSource`.
-- `GetSourceDocumentUseCase`, `ReadDocumentBytesUseCase`, `ResolveDocumentPathUseCase`: لقراءة وعرض المستندات المرفقة.
+- `CommitPendingDocumentUseCase` و`CommitPendingDocumentsUseCase`: يثبّتان مسودة أو دفعة مسودات `PendingDocumentDraft` لعملية (`sourceType`, `sourceId`) داخل `TransactionContext tx` مع تنظيف أي ملف مكتوب على القرص إذا فشلت الدفعة.
+- `GetSourceDocumentUseCase`, `GetSourceDocumentsUseCase`, `ReadDocumentBytesUseCase`, `ResolveDocumentPathUseCase`: لقراءة وعرض المستندات المرفقة (أو جلبها دفعياً عبر `DocumentsRepository.listBySourceIds`).
+- `DeleteSourceDocumentsUseCase`: يحذف صفوف المستندات المحددة عند تعديل عملية، ويُرجع المسارات النسبية لتنظيف الملفات بعد التزام المعاملة عبر `cleanupCommittedFiles`.
 
 ---
 
@@ -64,7 +65,7 @@
 - **جدول `documents`:**
   - `(id, stock_movement_id, cash_transaction_id, sale_id, document_type, file_path, original_file_name, created_at)`
   - قيد `CHECK`: مفتاح أب واحد فقط غير `NULL` (`XOR`).
-  - فهارس فريدة: `idx_documents_stock_movement_id`, `idx_documents_cash_transaction_id`, `idx_documents_sale_id` ← تفرض **مستنداً واحداً بحد أقصى لكل عملية** (`AttachmentLimitExceededFailure`).
+  - فهارس غير فريدة منذ `v2`: `idx_documents_stock_movement_id`, `idx_documents_cash_transaction_id`, `idx_documents_sale_id` ← تدعم **عدداً غير محدود من الصور لكل عملية** دون مضاعفة الصفوف في `CashboxDao` و`ReportsDao`.
 - **التخزين الدائم:** يُخزّن في SQLite المسار النسبي `documents/YYYY/MM/<uuid>.jpg` فقط حتى تبقى قاعدة البيانات والنسخ الاحتياطية محمولة بين الأجهزة.
 
 ---

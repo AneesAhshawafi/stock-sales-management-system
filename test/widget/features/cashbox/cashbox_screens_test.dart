@@ -90,6 +90,11 @@ class _InMemoryDocumentStorage implements DocumentStorageContract {
   }
 
   @override
+  Future<void> deleteCommittedDocument(String relativePath) async {
+    committedFiles.remove(relativePath);
+  }
+
+  @override
   Future<bool> documentExists(String pathOrRelativePath) async =>
       tempFiles.containsKey(pathOrRelativePath) ||
       committedFiles.containsKey(pathOrRelativePath);
