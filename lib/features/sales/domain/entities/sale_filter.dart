@@ -8,6 +8,7 @@ class SaleFilter {
     this.fromDate,
     this.toDate,
     this.status,
+    this.warehouseId,
   });
 
   /// Optional search string matched against `invoice_number`.
@@ -25,6 +26,9 @@ class SaleFilter {
   /// Optional invoice status filter.
   final SaleStatus? status;
 
+  /// Optional warehouse filter.
+  final int? warehouseId;
+
   SaleFilter copyWith({
     String? searchQuery,
     bool clearSearchQuery = false,
@@ -36,6 +40,8 @@ class SaleFilter {
     bool clearToDate = false,
     SaleStatus? status,
     bool clearStatus = false,
+    int? warehouseId,
+    bool clearWarehouseId = false,
   }) {
     return SaleFilter(
       searchQuery: clearSearchQuery ? null : (searchQuery ?? this.searchQuery),
@@ -43,6 +49,7 @@ class SaleFilter {
       fromDate: clearFromDate ? null : (fromDate ?? this.fromDate),
       toDate: clearToDate ? null : (toDate ?? this.toDate),
       status: clearStatus ? null : (status ?? this.status),
+      warehouseId: clearWarehouseId ? null : (warehouseId ?? this.warehouseId),
     );
   }
 
@@ -54,9 +61,11 @@ class SaleFilter {
             other.date == date &&
             other.fromDate == fromDate &&
             other.toDate == toDate &&
-            other.status == status);
+            other.status == status &&
+            other.warehouseId == warehouseId);
   }
 
   @override
-  int get hashCode => Object.hash(searchQuery, date, fromDate, toDate, status);
+  int get hashCode =>
+      Object.hash(searchQuery, date, fromDate, toDate, status, warehouseId);
 }

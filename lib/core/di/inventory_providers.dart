@@ -23,6 +23,7 @@ import '../../features/inventory/domain/usecases/rename_warehouse_usecase.dart';
 import '../../features/inventory/domain/usecases/resolve_active_user_id_usecase.dart';
 import '../../features/inventory/domain/usecases/reverse_sale_stock_movement_usecase.dart';
 import '../../features/inventory/domain/usecases/reverse_stock_movement_usecase.dart';
+import '../../features/inventory/domain/usecases/update_sale_stock_movement_usecase.dart';
 import '../../features/inventory/domain/usecases/update_stock_movement_usecase.dart';
 import 'core_providers.dart';
 import 'documents_providers.dart';
@@ -109,12 +110,20 @@ final postIssueUseCaseProvider = FutureProvider<PostIssueUseCase>((ref) async {
   return PostIssueUseCase(repository, clock);
 }, retry: _noRetry);
 
-/// Provides [RecordSaleDeductionUseCase] for Phase 5 invoice posting.
+/// Provides [RecordSaleDeductionUseCase] for invoice posting.
 final recordSaleDeductionUseCaseProvider =
     FutureProvider<RecordSaleDeductionUseCase>((ref) async {
       final repository = await ref.watch(inventoryRepositoryProvider.future);
       final clock = ref.watch(clockProvider);
       return RecordSaleDeductionUseCase(repository, clock);
+    }, retry: _noRetry);
+
+/// Provides [UpdateSaleStockMovementUseCase] for atomic invoice edits.
+final updateSaleStockMovementUseCaseProvider =
+    FutureProvider<UpdateSaleStockMovementUseCase>((ref) async {
+      final repository = await ref.watch(inventoryRepositoryProvider.future);
+      final clock = ref.watch(clockProvider);
+      return UpdateSaleStockMovementUseCase(repository, clock);
     }, retry: _noRetry);
 
 /// Provides [ReverseStockMovementUseCase].

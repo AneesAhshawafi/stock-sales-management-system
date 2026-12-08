@@ -117,6 +117,17 @@ abstract interface class CashboxRepository {
     required TransactionContext tx,
   });
 
+  /// Atomically updates the posted cashbox `'sale'` entry linked to [saleId]
+  /// inside the caller's [tx] while verifying the entire chronological
+  /// timeline remains non-negative.
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
+    required TransactionContext tx,
+  });
+
   /// Atomically marks [transactionId] as `'reversed'` and appends a compensating
   /// `'correction'` entry with flipped direction.
   ///

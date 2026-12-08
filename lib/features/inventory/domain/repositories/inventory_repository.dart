@@ -115,6 +115,18 @@ abstract interface class InventoryRepository {
     required TransactionContext tx,
   });
 
+  /// Atomically updates the posted `'sale'` stock movement linked to [saleId]
+  /// inside the caller-owned [tx] while keeping every affected `(productId,
+  /// warehouseId)` balance non-negative.
+  Future<StockMovement> updateSaleStockMovement({
+    required int saleId,
+    required List<SaleStockDeductionLine> lines,
+    required DateTime occurredAt,
+    required int warehouseId,
+    String? description,
+    required TransactionContext tx,
+  });
+
   /// Atomically updates an existing posted non-sale, non-correction movement
   /// ([movementId]) in-place while guaranteeing all affected `(productId,
   /// warehouseId)` balances remain non-negative.

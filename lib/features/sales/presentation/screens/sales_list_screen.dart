@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
+import 'package:stock_sales_management_system/core/domain/scaled_quantity.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_colors.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_spacing.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_typography.dart';
 import 'package:stock_sales_management_system/core/presentation/widgets/widgets.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/product_stock_summary.dart';
 
 import '../../domain/entities/sale.dart';
 import '../providers/sales_providers.dart';
@@ -15,8 +17,9 @@ import '../widgets/sales_back_button.dart';
 import 'create_sale_screen.dart';
 import 'sale_details_screen.dart';
 
-/// Primary Sales tab (`/sales`): invoice list, search by invoice number, date
-/// filter, and prominent `#2563EB` «بيع جديد» button.
+/// Primary Sales tab (`/sales`): invoice list, linked sales warehouse indicator,
+/// top available quantities strip for that warehouse, search by invoice number,
+/// date filter, and prominent `#2563EB` «بيع جديد» button.
 class SalesListScreen extends ConsumerStatefulWidget {
   const SalesListScreen({super.key});
 
@@ -73,6 +76,9 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
   Widget build(BuildContext context) {
     final filter = ref.watch(salesListFilterProvider);
     final salesAsync = ref.watch(salesListProvider);
+    final warehouseAsync = ref.watch(salesLinkedWarehouseProvider);
+    final stockSummariesAsync = ref.watch(salesWarehouseStockSummariesProvider);
+    final linkedWarehouseName = warehouseAsync.value?.name ?? 'المخزن الرئيسي';
 
     return Scaffold(
       appBar: AppBar(title: const Text('المبيعات')),
@@ -88,6 +94,61 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Row(
+                  children: [
+                    Container(
+                      key: const Key('sales_linked_warehouse_badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySurface,
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.controlRadius,
+                        ),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            LucideIcons.warehouse,
+                            size: 15,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            'المخزن المرتبط: $linkedWarehouseName',
+                            style: AppTypography.labelMedium.copyWith(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                stockSummariesAsync.when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
+                  data: (summaries) {
+                    if (summaries.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: _SalesAvailableQuantitiesStrip(
+                        warehouseName: linkedWarehouseName,
+                        summaries: summaries,
+                      ),
+                    );
+                  },
+                ),
                 PrimaryButton(
                   label: 'بيع جديد',
                   icon: LucideIcons.plus,
@@ -191,6 +252,8 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
                 return RefreshIndicator(
                   onRefresh: () async {
                     ref.invalidate(salesListProvider);
+                    ref.invalidate(salesLinkedWarehouseProvider);
+                    ref.invalidate(salesWarehouseStockSummariesProvider);
                     await ref.read(salesListProvider.future);
                   },
                   child: ListView.separated(
@@ -221,6 +284,88 @@ class _SalesListScreenState extends ConsumerState<SalesListScreen> {
   }
 }
 
+class _SalesAvailableQuantitiesStrip extends StatelessWidget {
+  const _SalesAvailableQuantitiesStrip({
+    required this.warehouseName,
+    required this.summaries,
+  });
+
+  final String warehouseName;
+  final List<ProductStockSummary> summaries;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      key: const Key('sales_available_quantities_strip'),
+      backgroundColor: AppColors.primarySurface,
+      borderColor: AppColors.primary.withValues(alpha: 0.25),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        children: <Widget>[
+          Text(
+            'المتوفر ($warehouseName):',
+            style: AppTypography.labelMedium.copyWith(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  for (var i = 0; i < summaries.length; i++) ...[
+                    if (i > 0) const SizedBox(width: AppSpacing.sm),
+                    _SalesStockChip(summary: summaries[i]),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SalesStockChip extends StatelessWidget {
+  const _SalesStockChip({required this.summary});
+
+  final ProductStockSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDepleted = summary.currentBalance <= ScaledQuantity.zero;
+    final borderColor = isDepleted
+        ? AppColors.danger
+        : (summary.isLowStock ? AppColors.warning : AppColors.border);
+    final textColor = isDepleted
+        ? AppColors.danger
+        : (summary.isLowStock ? AppColors.warning : AppColors.textPrimary);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
+        border: Border.all(color: borderColor),
+      ),
+      child: Text(
+        '${summary.productName} • ${summary.currentBalance.toDisplayString()} ${summary.unitName}',
+        style: AppTypography.asTabular(AppTypography.labelSmall)
+            .copyWith(color: textColor),
+      ),
+    );
+  }
+}
+
 class _SaleInvoiceCard extends StatelessWidget {
   const _SaleInvoiceCard({required this.sale, required this.onTap});
 
@@ -232,6 +377,7 @@ class _SaleInvoiceCard extends StatelessWidget {
     final invoiceLabel = sale.invoiceNumber ?? '#${sale.id}';
     final dateText =
         '${IsoDate.formatDate(sale.occurredAt)} • ${IsoDate.formatTimeHm(sale.occurredAt)}';
+    final warehouseText = sale.warehouseName ?? 'المخزن الرئيسي';
 
     return AppCard(
       onTap: onTap,
@@ -249,7 +395,7 @@ class _SaleInvoiceCard extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  dateText,
+                  '$dateText • $warehouseText',
                   style: AppTypography.bodySmall.copyWith(
                     color: AppColors.textSecondary,
                   ),

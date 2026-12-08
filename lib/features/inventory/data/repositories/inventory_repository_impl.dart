@@ -440,6 +440,139 @@ class InventoryRepositoryImpl implements InventoryRepository {
   }
 
   @override
+  Future<StockMovement> updateSaleStockMovement({
+    required int saleId,
+    required List<SaleStockDeductionLine> lines,
+    required DateTime occurredAt,
+    required int warehouseId,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    if (saleId <= 0) {
+      throw const ValidationFailure(
+        message: 'معرّف الفاتورة غير صالح.',
+        code: 'invalid_sale_id',
+      );
+    }
+    if (lines.isEmpty) {
+      throw const EmptyInvoiceFailure();
+    }
+
+    final header = await _dao.getMovementHeaderBySaleId(saleId, tx: tx);
+    if (header == null) {
+      throw const NotFoundFailure();
+    }
+    final movementId = header['id']! as int;
+    final status = LedgerStatus.fromDbValue(header['status']! as String);
+    if (status != LedgerStatus.posted) {
+      throw const ValidationFailure(
+        message: 'لا يمكن تعديل حركة مخزون غير معتمدة.',
+        code: 'cannot_edit_non_posted_movement',
+      );
+    }
+
+    final oldWarehouseId =
+        header['warehouse_id'] as int? ?? DatabaseSchemaV2.defaultWarehouseId;
+    final oldLineRows = await _dao.getMovementLinesByMovementIds(<int>[
+      movementId,
+    ], tx: tx);
+    final oldLines = oldLineRows.map(_mapLineRow).toList(growable: false);
+
+    await _requireWarehouse(warehouseId, tx: tx);
+
+    final productNames = <int, String>{};
+    final newTotalsByProduct = <int, ScaledQuantity>{};
+    for (final line in lines) {
+      if (!line.quantity.isPositive) {
+        throw const InvalidQuantityFailure();
+      }
+      final product = await _requireProduct(
+        line.productId,
+        tx: tx,
+        requireActive: true,
+      );
+      if (product.type != ProductType.saleable) {
+        throw ConsumableNotSaleableFailure(
+          productId: product.id,
+          productName: product.name,
+        );
+      }
+      productNames[product.id] = product.name;
+      newTotalsByProduct[product.id] =
+          (newTotalsByProduct[product.id] ?? ScaledQuantity.zero) +
+          line.quantity;
+    }
+
+    try {
+      final updatedRows = await _dao.updateMovementHeader(
+        movementId: movementId,
+        warehouseId: warehouseId,
+        targetWarehouseId: null,
+        occurredAtIso: IsoDate.formatTimestamp(occurredAt),
+        description: _normalizeOptionalText(description),
+        documentNumber: null,
+        tx: tx,
+      );
+      if (updatedRows == 0) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تعديل حركة مخزون غير معتمدة.',
+          code: 'cannot_edit_non_posted_movement',
+        );
+      }
+      await _dao.deleteMovementLines(movementId, tx: tx);
+      for (final line in lines) {
+        await _dao.insertMovementLine(
+          movementId: movementId,
+          productId: line.productId,
+          quantityScaled: line.quantity.scaledValue,
+          lineDescription: _normalizeOptionalText(line.lineDescription),
+          tx: tx,
+        );
+      }
+    } on DatabaseException catch (error) {
+      throw _translateDbException(error);
+    }
+
+    final affectedWarehouses = <int>{oldWarehouseId, warehouseId};
+    final affectedProducts = <int, String?>{
+      for (final oldLine in oldLines) oldLine.productId: oldLine.productName,
+      for (final entry in productNames.entries) entry.key: entry.value,
+    };
+
+    for (final pEntry in affectedProducts.entries) {
+      for (final wId in affectedWarehouses) {
+        final rawBalance = await _dao.queryProductBalance(
+          pEntry.key,
+          warehouseId: wId,
+          tx: tx,
+        );
+        if (rawBalance < 0) {
+          final requestedForProduct =
+              (wId == warehouseId ? newTotalsByProduct[pEntry.key] : null) ??
+              ScaledQuantity.zero;
+          final availableBeforeNewLine =
+              rawBalance + requestedForProduct.scaledValue;
+          final availableQty = availableBeforeNewLine > 0 && wId == warehouseId
+              ? ScaledQuantity(availableBeforeNewLine)
+              : ScaledQuantity.zero;
+          final requestedQty =
+              wId == warehouseId && requestedForProduct.isPositive
+              ? requestedForProduct
+              : ScaledQuantity(-rawBalance);
+          throw InsufficientStockFailure(
+            productId: pEntry.key,
+            productName: pEntry.value,
+            availableQuantity: availableQty,
+            requestedQuantity: requestedQty,
+          );
+        }
+      }
+    }
+
+    return _loadMovementById(movementId, tx: tx);
+  }
+
+  @override
   Future<StockMovement> updateMovement({
     required int movementId,
     required int warehouseId,

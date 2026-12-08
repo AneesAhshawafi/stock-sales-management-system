@@ -274,6 +274,26 @@ class _RecordingInventoryRepository implements InventoryRepository {
   }
 
   @override
+  Future<StockMovement> updateSaleStockMovement({
+    required int saleId,
+    required List<SaleStockDeductionLine> lines,
+    required DateTime occurredAt,
+    required int warehouseId,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    lastSaleId = saleId;
+    lastSaleLines = lines;
+    lastOccurredAt = occurredAt;
+    lastWarehouseId = warehouseId;
+    lastDescription = description;
+    return _sampleMovement(
+      type: StockMovementType.sale,
+      direction: MovementDirection.outDirection,
+    );
+  }
+
+  @override
   Future<StockMovement> updateMovement({
     required int movementId,
     required int warehouseId,

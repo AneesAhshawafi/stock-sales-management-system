@@ -552,88 +552,15 @@ class CashboxRepositoryImpl implements CashboxRepository {
       final originalDirection = CashDirection.fromDbValue(
         originalRow['direction']! as String,
       );
-      final newOccurredAtIso = IsoDate.formatTimestamp(occurredAt);
 
-      // Re-simulate the ENTIRE posted chronological timeline with the edited
-      // transaction replaced in place.
-      final timeline = await _dao.queryPostedTimeline(tx: innerTx);
-      final simulated =
-          <
-            ({
-              int id,
-              String occurredAtIso,
-              CashDirection direction,
-              int amountMinor,
-            })
-          >[];
-      for (final row in timeline) {
-        final id = row['id']! as int;
-        if (id == transactionId) {
-          simulated.add((
-            id: id,
-            occurredAtIso: newOccurredAtIso,
-            direction: originalDirection,
-            amountMinor: amount.minorAmount,
-          ));
-        } else {
-          simulated.add((
-            id: id,
-            occurredAtIso: row['occurred_at']! as String,
-            direction: CashDirection.fromDbValue(row['direction']! as String),
-            amountMinor: row['amount_minor']! as int,
-          ));
-        }
-      }
-
-      simulated.sort((a, b) {
-        final cmp = a.occurredAtIso.compareTo(b.occurredAtIso);
-        if (cmp != 0) return cmp;
-        return a.id.compareTo(b.id);
-      });
-
-      var runningMinor = 0;
-      var updatedBeforeMinor = 0;
-      var updatedAfterMinor = 0;
-      for (final item in simulated) {
-        final beforeMinor = runningMinor;
-        final signedDelta = item.direction == CashDirection.inDirection
-            ? item.amountMinor
-            : -item.amountMinor;
-        final afterMinor = beforeMinor + signedDelta;
-        runningMinor = afterMinor;
-        if (item.id == transactionId) {
-          updatedBeforeMinor = beforeMinor;
-          updatedAfterMinor = afterMinor;
-        }
-        if (afterMinor < 0) {
-          final safeAvailable = math.max(0, beforeMinor);
-          throw InsufficientCashFailure(
-            availableBalance: Money(safeAvailable),
-            requestedAmount: amount,
-            occurredAt: occurredAt,
-          );
-        }
-      }
-
-      try {
-        final updatedCount = await _dao.updateTransaction(
-          id: transactionId,
-          occurredAtIso: newOccurredAtIso,
-          amountMinor: amount.minorAmount,
-          description: normalizedDesc,
-          balanceBeforeMinor: updatedBeforeMinor,
-          balanceAfterMinor: updatedAfterMinor,
-          tx: innerTx,
-        );
-        if (updatedCount != 1) {
-          throw const ValidationFailure(
-            message: 'لا يمكن تعديل حركة معكوسة أو مسودة.',
-            code: 'cannot_edit_non_posted_cash',
-          );
-        }
-      } on DatabaseException catch (error) {
-        throw _translateDbException(error);
-      }
+      await _simulateAndUpdateTransactionRecordInTx(
+        transactionId: transactionId,
+        originalDirection: originalDirection,
+        amount: amount,
+        occurredAt: occurredAt,
+        description: normalizedDesc,
+        tx: innerTx,
+      );
 
       var deletedPaths = const <String>[];
       if (removedDocumentIds.isNotEmpty && _documentsRepository != null) {
@@ -670,6 +597,165 @@ class CashboxRepositoryImpl implements CashboxRepository {
     }
 
     return result.entry;
+  }
+
+  @override
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    if (saleId <= 0) {
+      throw const ValidationFailure(
+        message: CashboxValidationMessages.invalidSaleId,
+        code: 'invalid_sale_id',
+      );
+    }
+    if (!newAmount.isPositive) {
+      throw const InvalidAmountFailure(
+        message: AppErrorMessages.amountMustBePositive,
+      );
+    }
+
+    final transactionId = await _dao.findTransactionIdBySaleId(saleId, tx: tx);
+    if (transactionId == null) {
+      throw const NotFoundFailure();
+    }
+
+    final originalRow = await _dao.getRowById(transactionId, tx: tx);
+    if (originalRow == null) {
+      throw const NotFoundFailure();
+    }
+    final status = CashTransactionStatus.fromDbValue(
+      originalRow['status']! as String,
+    );
+    if (status != CashTransactionStatus.posted) {
+      throw const ValidationFailure(
+        message: 'لا يمكن تعديل قيد خزنة غير معتمد.',
+        code: 'cannot_edit_non_posted_cash',
+      );
+    }
+
+    final originalDirection = CashDirection.fromDbValue(
+      originalRow['direction']! as String,
+    );
+    final normalizedDesc = _normalizeOptionalText(description);
+
+    await _simulateAndUpdateTransactionRecordInTx(
+      transactionId: transactionId,
+      originalDirection: originalDirection,
+      amount: newAmount,
+      occurredAt: occurredAt,
+      description: normalizedDesc,
+      tx: tx,
+    );
+
+    final updated = await getCashTransactionDetails(transactionId, tx: tx);
+    if (updated == null) {
+      throw const NotFoundFailure();
+    }
+    return updated;
+  }
+
+  Future<void> _simulateAndUpdateTransactionRecordInTx({
+    required int transactionId,
+    required CashDirection originalDirection,
+    required Money amount,
+    required DateTime occurredAt,
+    required String? description,
+    required TransactionContext tx,
+  }) async {
+    final newOccurredAtIso = IsoDate.formatTimestamp(occurredAt);
+
+    // Re-simulate the ENTIRE posted chronological timeline with the edited
+    // transaction replaced in place.
+    final timeline = await _dao.queryPostedTimeline(tx: tx);
+    final simulated =
+        <
+          ({
+            int id,
+            String occurredAtIso,
+            CashDirection direction,
+            int amountMinor,
+          })
+        >[];
+    for (final row in timeline) {
+      final id = row['id']! as int;
+      if (id == transactionId) {
+        simulated.add((
+          id: id,
+          occurredAtIso: newOccurredAtIso,
+          direction: originalDirection,
+          amountMinor: amount.minorAmount,
+        ));
+      } else {
+        simulated.add((
+          id: id,
+          occurredAtIso: row['occurred_at']! as String,
+          direction: CashDirection.fromDbValue(row['direction']! as String),
+          amountMinor: row['amount_minor']! as int,
+        ));
+      }
+    }
+
+    simulated.sort((a, b) {
+      final cmp = a.occurredAtIso.compareTo(b.occurredAtIso);
+      if (cmp != 0) return cmp;
+      return a.id.compareTo(b.id);
+    });
+
+    var runningMinor = 0;
+    var updatedBeforeMinor = 0;
+    var updatedAfterMinor = 0;
+    for (final item in simulated) {
+      final beforeMinor = runningMinor;
+      final signedDelta = item.direction == CashDirection.inDirection
+          ? item.amountMinor
+          : -item.amountMinor;
+      final afterMinor = beforeMinor + signedDelta;
+      runningMinor = afterMinor;
+      if (item.id == transactionId) {
+        updatedBeforeMinor = beforeMinor;
+        updatedAfterMinor = afterMinor;
+      }
+      if (afterMinor < 0) {
+        final safeAvailable = math.max(0, beforeMinor);
+        final failingRequested = originalDirection == CashDirection.outDirection
+            ? amount
+            : Money(item.amountMinor);
+        final failingOccurredAt =
+            originalDirection == CashDirection.outDirection
+            ? occurredAt
+            : IsoDate.parseTimestamp(item.occurredAtIso);
+        throw InsufficientCashFailure(
+          availableBalance: Money(safeAvailable),
+          requestedAmount: failingRequested,
+          occurredAt: failingOccurredAt,
+        );
+      }
+    }
+
+    try {
+      final updatedCount = await _dao.updateTransaction(
+        id: transactionId,
+        occurredAtIso: newOccurredAtIso,
+        amountMinor: amount.minorAmount,
+        description: description,
+        balanceBeforeMinor: updatedBeforeMinor,
+        balanceAfterMinor: updatedAfterMinor,
+        tx: tx,
+      );
+      if (updatedCount != 1) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تعديل حركة معكوسة أو مسودة.',
+          code: 'cannot_edit_non_posted_cash',
+        );
+      }
+    } on DatabaseException catch (error) {
+      throw _translateDbException(error);
+    }
   }
 
   @override

@@ -307,6 +307,29 @@ class _FakeCashboxRepository implements CashboxRepository {
   }
 
   @override
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    lastSaleId = saleId;
+    lastUpdatedAmount = newAmount;
+    lastOccurredAt = occurredAt;
+    lastDescription = description;
+    final idx = entries.indexWhere((e) => e.saleId == saleId);
+    if (idx == -1) throw const NotFoundFailure();
+    final updated = entries[idx].copyWith(
+      amount: newAmount,
+      occurredAt: occurredAt,
+      description: description,
+    );
+    entries[idx] = updated;
+    return updated;
+  }
+
+  @override
   Future<CashLedgerEntry> recordSaleCashEntry({
     required int saleId,
     required Money amount,

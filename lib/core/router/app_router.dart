@@ -365,12 +365,17 @@ GoRouter createAppRouter({
         path: SalesRoutes.newSale,
         name: SalesRoutes.newSaleName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const CreateSaleScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CreateSaleScreen(editSaleId: editId),
+          );
+        },
       ),
       GoRoute(
         path: SalesRoutes.saleDetails,

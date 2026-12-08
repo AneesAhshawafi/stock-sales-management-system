@@ -16,7 +16,7 @@
 - **Domain (`lib/features/inventory/domain/`):**
   - `entities/`: `ledger_status.dart`, `movement_direction.dart`, `product_stock_summary.dart`, `sale_stock_deduction_line.dart`, `stock_ledger_entry.dart`, `stock_movement.dart`, `stock_movement_line.dart`, `stock_movement_line_input.dart`, `stock_movement_type.dart`, `warehouse.dart`
   - `repositories/`: `inventory_repository.dart`, `warehouses_repository.dart`
-  - `usecases/`: `get_stock_summaries_usecase.dart`, `get_product_balance_usecase.dart`, `has_opening_balance_usecase.dart`, `resolve_active_user_id_usecase.dart`, `post_opening_balance_usecase.dart`, `post_receipt_usecase.dart`, `post_issue_usecase.dart`, `post_warehouse_transfer_usecase.dart`, `get_stock_movement_details_usecase.dart`, `update_stock_movement_usecase.dart`, `stock_movement_validation.dart`, `record_sale_deduction_usecase.dart`, `reverse_stock_movement_usecase.dart`, `reverse_sale_stock_movement_usecase.dart`, `get_stock_ledger_usecase.dart`, `is_receipt_document_required_usecase.dart`, `get_warehouses_usecase.dart`, `create_warehouse_usecase.dart`, `rename_warehouse_usecase.dart`
+  - `usecases/`: `get_stock_summaries_usecase.dart`, `get_product_balance_usecase.dart`, `has_opening_balance_usecase.dart`, `resolve_active_user_id_usecase.dart`, `post_opening_balance_usecase.dart`, `post_receipt_usecase.dart`, `post_issue_usecase.dart`, `post_warehouse_transfer_usecase.dart`, `get_stock_movement_details_usecase.dart`, `update_stock_movement_usecase.dart`, `stock_movement_validation.dart`, `record_sale_deduction_usecase.dart`, `update_sale_stock_movement_usecase.dart`, `reverse_stock_movement_usecase.dart`, `reverse_sale_stock_movement_usecase.dart`, `get_stock_ledger_usecase.dart`, `is_receipt_document_required_usecase.dart`, `get_warehouses_usecase.dart`, `create_warehouse_usecase.dart`, `rename_warehouse_usecase.dart`
 - **Data (`lib/features/inventory/data/`):**
   - `datasources/`: `inventory_dao.dart`, `warehouses_dao.dart`
   - `repositories/`: `inventory_repository_impl.dart`, `warehouses_repository_impl.dart`
@@ -69,6 +69,7 @@
 | `UpdateStockMovementUseCase` | تعديل مباشر في نفس السجل لأي حركة `posted` غير `sale`/`correction` مع إعادة فحص أرصدة جميع `(productId, warehouseId)` المتأثرة ذرياً وتنظيف الملفات المحذوفة بعد الـ commit | `ValidationFailure`, `InsufficientStockFailure`, `DuplicateOpeningBalanceFailure`, `NotFoundFailure` |
 | `GetStockMovementDetailsUseCase` | يجلب تفاصيل الحركة كاملة مع أسماء المخازن والأسطر والمرفقات والربط العكسي | `NotFoundFailure` |
 | `RecordSaleDeductionUseCase` | مخصص لـ `CreateAndPostSaleUseCase` داخل `tx`؛ يخصم `movement_type = 'sale'` من `warehouseId` ويرفض المنتجات المعطلة أو الاستهلاكية أو الرصيد غير الكافي | `ConsumableNotSaleableFailure`, `InsufficientStockFailure`, `InactiveEntityFailure` |
+| `UpdateSaleStockMovementUseCase` | مخصص لـ `UpdateSaleUseCase` داخل `tx`؛ يحدّث حركة `'sale'` في نفس السجل ويفحص الأرصدة غير السالبة لكل منتج ومخزن متأثر | `ConsumableNotSaleableFailure`, `InsufficientStockFailure`, `InactiveEntityFailure`, `NotFoundFailure` |
 | `ReverseStockMovementUseCase` | يعكس حركة يدوية (بما فيها `transfer` بفحص رصيد الوجهة أولاً): يجعل الأصل `'reversed'` ويضيف حركة `'correction'` بالاتجاه المعاكس | `AlreadyReversedFailure`, `InsufficientStockFailure`, `NotFoundFailure` |
 | `ReverseSaleStockMovementUseCase` | مخصص لـ `ReverseSaleUseCase` داخل `tx` لعكس حركة `'sale'` المرتبطة بـ `saleId` | `AlreadyReversedFailure`, `NotFoundFailure` |
 | `GetStockLedgerUseCase` | يستعلم عن دفتر الحركات (بفلتر منتج/مخزن/نوع/يوم) | `ValidationFailure` |
@@ -90,7 +91,7 @@
 ---
 
 ## 6. مزودات Riverpod وإبطال الكاش (`Providers`)
-- **في `lib/core/di/inventory_providers.dart`:** `inventoryDaoProvider`, `inventoryRepositoryProvider`, وProviders لكل UseCase من الـ 12.
+- **في `lib/core/di/inventory_providers.dart`:** `inventoryDaoProvider`, `inventoryRepositoryProvider`, وProviders لكل UseCase من الـ 13 (بما فيها `updateSaleStockMovementUseCaseProvider`).
 - **في `presentation/providers/inventory_providers.dart`:**
   - `inventorySearchQueryProvider`
   - `selectedInventoryWarehouseIdProvider` (افتراضياً `Warehouse.defaultWarehouseId = 1`)

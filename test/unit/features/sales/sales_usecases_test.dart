@@ -11,6 +11,7 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/repositories/cashbox_repository.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/record_sale_cash_entry_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/reverse_sale_cash_entry_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/update_sale_cash_entry_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_attachment.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_source_type.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_type.dart';
@@ -25,6 +26,7 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import 'package:stock_sales_management_system/features/inventory/domain/repositories/inventory_repository.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/record_sale_deduction_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/reverse_sale_stock_movement_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/update_sale_stock_movement_usecase.dart';
 import 'package:stock_sales_management_system/features/sales/domain/entities/sale.dart';
 import 'package:stock_sales_management_system/features/sales/domain/entities/sale_details.dart';
 import 'package:stock_sales_management_system/features/sales/domain/entities/sale_filter.dart';
@@ -34,6 +36,7 @@ import 'package:stock_sales_management_system/features/sales/domain/entities/sal
 import 'package:stock_sales_management_system/features/sales/domain/repositories/sales_repository.dart';
 import 'package:stock_sales_management_system/features/sales/domain/usecases/create_and_post_sale_usecase.dart';
 import 'package:stock_sales_management_system/features/sales/domain/usecases/reverse_sale_usecase.dart';
+import 'package:stock_sales_management_system/features/sales/domain/usecases/update_sale_usecase.dart';
 
 class _FixedClock implements Clock {
   const _FixedClock(this.nowValue);
@@ -60,18 +63,28 @@ class _FakeTransactionRunner implements TransactionRunner {
 
 class _FakeSalesRepository implements SalesRepository {
   int activeUserId = 1;
+  int salesWarehouseId = 1;
   Sale? lastInsertedSale;
+  Sale? lastUpdatedSale;
   int? lastReversedSaleId;
   bool shouldThrowConsumable = false;
+  List<PendingDocumentDraft> lastAddedDocs = const <PendingDocumentDraft>[];
+  List<int> lastRemovedDocIds = const <int>[];
+  List<String> cleanedPaths = <String>[];
 
   @override
   Future<int> resolveActiveUserId({TransactionContext? tx}) async =>
       activeUserId;
 
   @override
+  Future<int> resolveSalesWarehouseId({TransactionContext? tx}) async =>
+      salesWarehouseId;
+
+  @override
   Future<Sale> insertPostedSale({
     required DateTime occurredAt,
     required int createdByUserId,
+    int warehouseId = 1,
     required List<SaleLineInput> lines,
     required TransactionContext tx,
   }) async {
@@ -98,6 +111,7 @@ class _FakeSalesRepository implements SalesRepository {
     final sale = Sale(
       id: 10,
       invoiceNumber: 'INV-20261204-0001',
+      warehouseId: warehouseId,
       occurredAt: occurredAt,
       createdByUserId: createdByUserId,
       status: SaleStatus.posted,
@@ -107,6 +121,65 @@ class _FakeSalesRepository implements SalesRepository {
     );
     lastInsertedSale = sale;
     return sale;
+  }
+
+  @override
+  Future<Sale> updatePostedSale({
+    required int saleId,
+    required DateTime occurredAt,
+    int? warehouseId,
+    required List<SaleLineInput> lines,
+    required TransactionContext tx,
+  }) async {
+    var total = Money.zero;
+    final saleLines = <SaleLine>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final lineTotal = line.lineTotal;
+      total = total + lineTotal;
+      saleLines.add(
+        SaleLine(
+          id: i + 1,
+          saleId: saleId,
+          productId: line.productId,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          lineTotal: lineTotal,
+        ),
+      );
+    }
+    final sale = Sale(
+      id: saleId,
+      invoiceNumber: 'INV-20261204-0001',
+      warehouseId: warehouseId ?? salesWarehouseId,
+      occurredAt: occurredAt,
+      createdByUserId: activeUserId,
+      status: SaleStatus.posted,
+      total: total,
+      createdAt: occurredAt,
+      lines: saleLines,
+    );
+    lastUpdatedSale = sale;
+    return sale;
+  }
+
+  @override
+  Future<List<String>> syncSaleDocuments({
+    required int saleId,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    required TransactionContext tx,
+  }) async {
+    lastAddedDocs = addedDocuments;
+    lastRemovedDocIds = removedDocumentIds;
+    return removedDocumentIds
+        .map((id) => 'documents/2026/12/doc_$id.jpg')
+        .toList();
+  }
+
+  @override
+  Future<void> cleanupDocumentFiles(List<String> relativePaths) async {
+    cleanedPaths.addAll(relativePaths);
   }
 
   @override
@@ -143,7 +216,10 @@ class _FakeSalesRepository implements SalesRepository {
 
 class _FakeInventoryRepository implements InventoryRepository {
   int? recordedSaleId;
+  int? recordedWarehouseId;
   List<SaleStockDeductionLine>? recordedLines;
+  int? updatedSaleId;
+  int? updatedWarehouseId;
   int? reversedSaleId;
 
   @override
@@ -157,14 +233,41 @@ class _FakeInventoryRepository implements InventoryRepository {
     TransactionContext? tx,
   }) async {
     recordedSaleId = saleId;
+    recordedWarehouseId = warehouseId;
     recordedLines = lines;
     return StockMovement(
       id: 1,
       movementType: StockMovementType.sale,
       direction: MovementDirection.outDirection,
       occurredAt: occurredAt,
+      warehouseId: warehouseId,
       saleId: saleId,
       createdByUserId: createdByUserId ?? 1,
+      status: LedgerStatus.posted,
+      createdAt: occurredAt,
+    );
+  }
+
+  @override
+  Future<StockMovement> updateSaleStockMovement({
+    required int saleId,
+    required List<SaleStockDeductionLine> lines,
+    required DateTime occurredAt,
+    required int warehouseId,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    updatedSaleId = saleId;
+    updatedWarehouseId = warehouseId;
+    recordedLines = lines;
+    return StockMovement(
+      id: 1,
+      movementType: StockMovementType.sale,
+      direction: MovementDirection.outDirection,
+      occurredAt: occurredAt,
+      warehouseId: warehouseId,
+      saleId: saleId,
+      createdByUserId: 1,
       status: LedgerStatus.posted,
       createdAt: occurredAt,
     );
@@ -200,6 +303,8 @@ class _FakeCashboxRepository implements CashboxRepository {
   bool requireZeroOpeningConfirmation = false;
   int? recordedSaleId;
   Money? recordedAmount;
+  int? updatedSaleId;
+  Money? updatedAmount;
   bool? lastAdoptZeroOpening;
   int? reversedSaleId;
 
@@ -267,12 +372,41 @@ class _FakeCashboxRepository implements CashboxRepository {
   }
 
   @override
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    updatedSaleId = saleId;
+    updatedAmount = newAmount;
+    return CashLedgerEntry(
+      id: 1,
+      transactionType: CashTransactionType.sale,
+      direction: CashDirection.inDirection,
+      occurredAt: occurredAt,
+      amount: newAmount,
+      description: description,
+      saleId: saleId,
+      reversedId: null,
+      balanceBefore: Money.zero,
+      balanceAfter: newAmount,
+      createdByUserId: 1,
+      createdByDisplayName: 'المستخدم الرئيسي',
+      status: CashTransactionStatus.posted,
+      createdAt: occurredAt,
+    );
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeDocumentsRepository implements DocumentsRepository {
   DocumentSourceType? savedSourceType;
   int? savedSourceId;
+  int saveCount = 0;
 
   @override
   Future<DocumentAttachment> saveForSource({
@@ -283,8 +417,9 @@ class _FakeDocumentsRepository implements DocumentsRepository {
   }) async {
     savedSourceType = sourceType;
     savedSourceId = sourceId;
+    saveCount++;
     return DocumentAttachment(
-      id: 1,
+      id: saveCount,
       sourceType: sourceType,
       sourceId: sourceId,
       documentType: draft.documentType,
@@ -353,6 +488,7 @@ void main() {
   late _FakeDocumentsRepository documentsRepo;
   late _FakeTransactionRunner txRunner;
   late CreateAndPostSaleUseCase createAndPostSale;
+  late UpdateSaleUseCase updateSale;
   late ReverseSaleUseCase reverseSale;
 
   setUp(() {
@@ -376,6 +512,18 @@ void main() {
       ),
       commitPendingDocumentUseCase: CommitPendingDocumentUseCase(documentsRepo),
       clock: clock,
+    );
+    updateSale = UpdateSaleUseCase(
+      salesRepository: salesRepo,
+      transactionRunner: txRunner,
+      updateSaleStockMovementUseCase: UpdateSaleStockMovementUseCase(
+        inventoryRepo,
+        clock,
+      ),
+      updateSaleCashEntryUseCase: UpdateSaleCashEntryUseCase(
+        cashboxRepo,
+        clock,
+      ),
     );
     reverseSale = ReverseSaleUseCase(
       salesRepository: salesRepo,
@@ -497,6 +645,114 @@ void main() {
       );
       expect(retried.total, const Money(1000));
       expect(cashboxRepo.lastAdoptZeroOpening, isTrue);
+    });
+    test(
+      'resolves linked salesWarehouseId and commits multiple documentDrafts',
+      () async {
+        salesRepo.salesWarehouseId = 3;
+        final sale = await createAndPostSale(
+          lines: <SaleLineInput>[
+            SaleLineInput(
+              productId: 1,
+              quantity: ScaledQuantity.fromInt(2),
+              unitPrice: const Money(1500),
+            ),
+          ],
+          documentDrafts: const <PendingDocumentDraft>[
+            PendingDocumentDraft(
+              tempFilePath: '/tmp/doc1.jpg',
+              documentType: DocumentType.saleDocument,
+            ),
+            PendingDocumentDraft(
+              tempFilePath: '/tmp/doc2.jpg',
+              documentType: DocumentType.saleDocument,
+            ),
+          ],
+        );
+
+        expect(sale.warehouseId, 3);
+        expect(inventoryRepo.recordedWarehouseId, 3);
+        expect(documentsRepo.saveCount, 2);
+      },
+    );
+  });
+
+  group('UpdateSaleUseCase', () {
+    test(
+      'rejects invalid saleId, empty lines, and non-positive quantity/price',
+      () async {
+        await expectLater(
+          () => updateSale(
+            saleId: 0,
+            lines: <SaleLineInput>[
+              SaleLineInput(
+                productId: 1,
+                quantity: ScaledQuantity.one,
+                unitPrice: const Money(1000),
+              ),
+            ],
+            occurredAt: fixedNow,
+          ),
+          throwsA(isA<NotFoundFailure>()),
+        );
+        await expectLater(
+          () => updateSale(
+            saleId: 10,
+            lines: const <SaleLineInput>[],
+            occurredAt: fixedNow,
+          ),
+          throwsA(isA<EmptyInvoiceFailure>()),
+        );
+        await expectLater(
+          () => updateSale(
+            saleId: 10,
+            lines: const <SaleLineInput>[
+              SaleLineInput(
+                productId: 1,
+                quantity: ScaledQuantity.zero,
+                unitPrice: Money(1000),
+              ),
+            ],
+            occurredAt: fixedNow,
+          ),
+          throwsA(isA<InvalidQuantityFailure>()),
+        );
+        expect(txRunner.runCount, 0);
+      },
+    );
+
+    test('coordinates sale, stock, cashbox, doc sync, and post-commit cleanup atomically', () async {
+      final editedAt = DateTime(2026, 12, 5, 9, 0);
+      final updated = await updateSale(
+        saleId: 10,
+        warehouseId: 2,
+        occurredAt: editedAt,
+        lines: <SaleLineInput>[
+          SaleLineInput(
+            productId: 1,
+            quantity: ScaledQuantity.fromInt(3),
+            unitPrice: const Money(2000),
+          ),
+        ],
+        addedDocuments: const <PendingDocumentDraft>[
+          PendingDocumentDraft(
+            tempFilePath: '/tmp/new_doc.jpg',
+            documentType: DocumentType.saleDocument,
+          ),
+        ],
+        removedDocumentIds: const <int>[7],
+      );
+
+      expect(txRunner.runCount, 1);
+      expect(updated.warehouseId, 2);
+      expect(updated.total, const Money(6000));
+      expect(inventoryRepo.updatedSaleId, 10);
+      expect(inventoryRepo.updatedWarehouseId, 2);
+      expect(cashboxRepo.updatedSaleId, 10);
+      expect(cashboxRepo.updatedAmount, const Money(6000));
+      expect(salesRepo.lastAddedDocs.length, 1);
+      expect(salesRepo.lastRemovedDocIds, <int>[7]);
+      expect(salesRepo.cleanedPaths, <String>['documents/2026/12/doc_7.jpg']);
     });
   });
 

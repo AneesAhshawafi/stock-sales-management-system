@@ -425,6 +425,17 @@ class _FakeCashboxRepository implements CashboxRepository {
   }
 
   @override
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<CashLedgerEntry> reverseCashTransaction({
     required int transactionId,
     required DateTime occurredAt,

@@ -428,6 +428,16 @@ class _FakeInventoryRepository implements InventoryRepository {
   }) => throw UnimplementedError();
 
   @override
+  Future<StockMovement> updateSaleStockMovement({
+    required int saleId,
+    required List<SaleStockDeductionLine> lines,
+    required DateTime occurredAt,
+    required int warehouseId,
+    String? description,
+    required TransactionContext tx,
+  }) => throw UnimplementedError();
+
+  @override
   Future<StockMovement> reverseMovement({
     required int movementId,
     required DateTime occurredAt,

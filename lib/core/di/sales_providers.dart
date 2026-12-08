@@ -7,6 +7,7 @@ import '../../features/sales/domain/usecases/create_and_post_sale_usecase.dart';
 import '../../features/sales/domain/usecases/get_sale_details_usecase.dart';
 import '../../features/sales/domain/usecases/get_sales_usecase.dart';
 import '../../features/sales/domain/usecases/reverse_sale_usecase.dart';
+import '../../features/sales/domain/usecases/update_sale_usecase.dart';
 import 'cashbox_providers.dart';
 import 'core_providers.dart';
 import 'documents_providers.dart';
@@ -75,6 +76,28 @@ final createAndPostSaleUseCaseProvider =
         clock: clock,
       );
     }, retry: _noRetry);
+
+/// Provides [UpdateSaleUseCase] coordinating atomic in-place edits of posted
+/// invoices, stock deductions, cashbox inflow, and attachments.
+final updateSaleUseCaseProvider = FutureProvider<UpdateSaleUseCase>((
+  ref,
+) async {
+  final salesRepository = await ref.watch(salesRepositoryProvider.future);
+  final txRunner = await ref.watch(transactionRunnerProvider.future);
+  final updateSaleStockMovement = await ref.watch(
+    updateSaleStockMovementUseCaseProvider.future,
+  );
+  final updateSaleCashEntry = await ref.watch(
+    updateSaleCashEntryUseCaseProvider.future,
+  );
+
+  return UpdateSaleUseCase(
+    salesRepository: salesRepository,
+    transactionRunner: txRunner,
+    updateSaleStockMovementUseCase: updateSaleStockMovement,
+    updateSaleCashEntryUseCase: updateSaleCashEntry,
+  );
+}, retry: _noRetry);
 
 /// Provides [ReverseSaleUseCase] coordinating invoice, stock, and cashbox
 /// reversal atomically.

@@ -15,7 +15,7 @@
 - **Domain (`lib/features/cashbox/domain/`):**
   - `entities/`: `cash_direction.dart`, `cash_ledger_entry.dart`, `cash_outflow_batch_item_input.dart`, `cash_transaction_status.dart`, `cash_transaction_type.dart`, `cashbox_validation_messages.dart`
   - `repositories/`: `cashbox_repository.dart`
-  - `usecases/`: `get_current_cash_balance_usecase.dart`, `has_cash_opening_balance_usecase.dart`, `get_cash_ledger_usecase.dart`, `get_cash_transaction_details_usecase.dart`, `post_cash_opening_balance_usecase.dart`, `post_cash_expense_usecase.dart`, `post_cash_expense_batch_usecase.dart`, `post_bank_deposit_usecase.dart`, `post_bank_deposit_batch_usecase.dart`, `update_cash_transaction_usecase.dart`, `record_sale_cash_entry_usecase.dart`, `reverse_cash_transaction_usecase.dart`, `reverse_sale_cash_entry_usecase.dart`
+  - `usecases/`: `get_current_cash_balance_usecase.dart`, `has_cash_opening_balance_usecase.dart`, `get_cash_ledger_usecase.dart`, `get_cash_transaction_details_usecase.dart`, `post_cash_opening_balance_usecase.dart`, `post_cash_expense_usecase.dart`, `post_cash_expense_batch_usecase.dart`, `post_bank_deposit_usecase.dart`, `post_bank_deposit_batch_usecase.dart`, `update_cash_transaction_usecase.dart`, `record_sale_cash_entry_usecase.dart`, `update_sale_cash_entry_usecase.dart`, `reverse_cash_transaction_usecase.dart`, `reverse_sale_cash_entry_usecase.dart`
 - **Data (`lib/features/cashbox/data/`):**
   - `datasources/`: `cashbox_dao.dart`
   - `repositories/`: `cashbox_repository_impl.dart`
@@ -72,6 +72,7 @@
 | `PostBankDepositBatchUseCase` | دفعة إيداعات بنكية مستقلة في معاملة SQLite واحدة ذرية | `ValidationFailure`, `InvalidAmountFailure`, `ZeroOpeningConfirmationRequiredFailure(cashbox)`, `InsufficientCashFailure` |
 | `UpdateCashTransactionUseCase` | تعديل مباشر في نفس السجل (`opening`/`expense`/`bank_deposit`) مع إعادة محاكاة كامل الجدول الزمني لمنع أي رصيد سالب وتنظيف الملفات المحذوفة بعد Commit | `ValidationFailure`, `InvalidAmountFailure`, `InsufficientCashFailure`, `NotFoundFailure` |
 | `RecordSaleCashEntryUseCase` | يستدعى داخل `tx` لـ `CreateAndPostSaleUseCase` لإنشاء قيد `sale` | `ZeroOpeningConfirmationRequiredFailure(cashbox)` |
+| `UpdateSaleCashEntryUseCase` | يستدعى داخل `tx` لـ `UpdateSaleUseCase` لتحديث قيد `sale` مع إعادة محاكاة التسلسل الزمني للخزنة | `InvalidAmountFailure`, `InsufficientCashFailure`, `NotFoundFailure` |
 | `ReverseCashTransactionUseCase` | يعكس حركة يدوية بإضافة سطر `'correction'` معاكس ويرفض إن سبب رصيداً سالباً | `AlreadyReversedFailure`, `InsufficientCashFailure`, `NotFoundFailure` |
 | `ReverseSaleCashEntryUseCase` | يستدعى داخل `tx` لـ `ReverseSaleUseCase` لعكس قيد البيع المرتبط بـ `saleId` | `AlreadyReversedFailure`, `InsufficientCashFailure`, `NotFoundFailure` |
 
@@ -88,7 +89,7 @@
 ---
 
 ## 6. مزودات Riverpod وإبطال الكاش (`Providers`)
-- **في `lib/core/di/cashbox_providers.dart`:** `cashboxDaoProvider`, `cashboxRepositoryProvider`, وProviders لكل UseCase من الـ 13 (بما فيها الدفعات والتفاصيل والتعديل).
+- **في `lib/core/di/cashbox_providers.dart`:** `cashboxDaoProvider`, `cashboxRepositoryProvider`, وProviders لكل UseCase من الـ 14 (بما فيها الدفعات والتفاصيل والتعديل وتعديل قيد البيع).
 - **في `presentation/providers/cashbox_providers.dart`:**
   - `cashLedgerFilterProvider` (فلتر النوع واليوم وحد الصفحة `defaultPageSize = 50`)
   - `cashBalanceProvider` ← يراقب `cashboxVersionProvider`

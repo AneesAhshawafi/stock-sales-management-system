@@ -16,6 +16,7 @@ import '../../features/cashbox/domain/usecases/record_sale_cash_entry_usecase.da
 import '../../features/cashbox/domain/usecases/reverse_cash_transaction_usecase.dart';
 import '../../features/cashbox/domain/usecases/reverse_sale_cash_entry_usecase.dart';
 import '../../features/cashbox/domain/usecases/update_cash_transaction_usecase.dart';
+import '../../features/cashbox/domain/usecases/update_sale_cash_entry_usecase.dart';
 import 'core_providers.dart';
 import 'documents_providers.dart';
 
@@ -150,4 +151,12 @@ final updateCashTransactionUseCaseProvider =
     FutureProvider<UpdateCashTransactionUseCase>((ref) async {
       final repository = await ref.watch(cashboxRepositoryProvider.future);
       return UpdateCashTransactionUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [UpdateSaleCashEntryUseCase] for atomic invoice edits.
+final updateSaleCashEntryUseCaseProvider =
+    FutureProvider<UpdateSaleCashEntryUseCase>((ref) async {
+      final repository = await ref.watch(cashboxRepositoryProvider.future);
+      final clock = ref.watch(clockProvider);
+      return UpdateSaleCashEntryUseCase(repository, clock);
     }, retry: _noRetry);
