@@ -34,6 +34,7 @@ class _FakeInventoryRepository implements InventoryRepository {
   Future<List<ProductStockSummary>> getStockSummaries({
     String? searchQuery,
     bool activeOnly = true,
+    int? warehouseId,
     TransactionContext? tx,
   }) async => summaries;
 

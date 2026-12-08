@@ -181,11 +181,11 @@
   4. `AppRoutes.cashbox` (`/cashbox`) ← `CashboxScreen` (`الخزنة`)
   5. `AppRoutes.reports` (`/reports`) ← `ReportsScreen` (`التقارير`)
 - **المسارات الثانوية على `rootNavigatorKey` (تستخدم `buildRtlTransitionPage`):**
-  - `/more` (`MorePlaceholderScreen`), `/products`, `/products/new`, `/products/:id/edit`, `/units`, `/stock/opening`, `/stock/receipt`, `/stock/issue`, `/stock/ledger`, `/cashbox/opening`, `/cashbox/expense/new`, `/cashbox/deposit/new`, `/sales/new`, `/sales/:id`, `/settings`, `/backup-restore`, `/about-app`, `/about-developer`.
+  - `/more` (`MorePlaceholderScreen`), `/products`, `/products/new`, `/products/:id/edit`, `/units`, `/stock/opening`, `/stock/receipt`, `/stock/issue`, `/stock/transfer`, `/stock/ledger`, `/stock/movements/:id`, `/cashbox/opening`, `/cashbox/expense/new`, `/cashbox/deposit/new`, `/sales/new`, `/sales/:id`, `/settings`, `/backup-restore`, `/about-app`, `/about-developer`.
 - **القائمة الجانبية (`AppDrawer`) و`AppShellScaffold.openDrawer(context)`:**
   - `AppDrawer` يعرض شعار `assets/logo/logo.png` وعنوان `مِداد المحاسبي` وروابط: المنتجات، وحدات القياس، الإعدادات، النسخ الاحتياطي والاستعادة، عن التطبيق، عن المطوّر.
   - أي شاشة فرعية تنفّذ `Navigator.of(context).pop()` ثم `context.push(...)`.
-- **السمة والمكونات المشتركة:** خط `Cairo` (400/500/700)، ألوان مسطحة بدون ظلال (`elevation: 0`)، وحالات التحميل/البيانات عبر `MotionStateSwitcher`.
+- **السمة والمكونات المشتركة:** خط `Cairo` (400/500/700)، ألوان مسطحة بدون ظلال (`elevation: 0`)، حالات التحميل/البيانات عبر `MotionStateSwitcher`، وتغطية الحفظ والتغذية الراجعة غير المتزامنة عبر `AsyncOperationOverlay` و`AppSnackBarFeedback` (`async_feedback.dart`).
 
 ---
 

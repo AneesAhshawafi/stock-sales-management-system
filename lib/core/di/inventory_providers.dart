@@ -9,6 +9,7 @@ import '../../features/inventory/domain/repositories/warehouses_repository.dart'
 import '../../features/inventory/domain/usecases/create_warehouse_usecase.dart';
 import '../../features/inventory/domain/usecases/get_product_balance_usecase.dart';
 import '../../features/inventory/domain/usecases/get_stock_ledger_usecase.dart';
+import '../../features/inventory/domain/usecases/get_stock_movement_details_usecase.dart';
 import '../../features/inventory/domain/usecases/get_stock_summaries_usecase.dart';
 import '../../features/inventory/domain/usecases/get_warehouses_usecase.dart';
 import '../../features/inventory/domain/usecases/has_opening_balance_usecase.dart';
@@ -16,11 +17,13 @@ import '../../features/inventory/domain/usecases/is_receipt_document_required_us
 import '../../features/inventory/domain/usecases/post_issue_usecase.dart';
 import '../../features/inventory/domain/usecases/post_opening_balance_usecase.dart';
 import '../../features/inventory/domain/usecases/post_receipt_usecase.dart';
+import '../../features/inventory/domain/usecases/post_warehouse_transfer_usecase.dart';
 import '../../features/inventory/domain/usecases/record_sale_deduction_usecase.dart';
 import '../../features/inventory/domain/usecases/rename_warehouse_usecase.dart';
 import '../../features/inventory/domain/usecases/resolve_active_user_id_usecase.dart';
 import '../../features/inventory/domain/usecases/reverse_sale_stock_movement_usecase.dart';
 import '../../features/inventory/domain/usecases/reverse_stock_movement_usecase.dart';
+import '../../features/inventory/domain/usecases/update_stock_movement_usecase.dart';
 import 'core_providers.dart';
 import 'documents_providers.dart';
 
@@ -183,4 +186,26 @@ final isReceiptDocumentRequiredUseCaseProvider =
     FutureProvider<IsReceiptDocumentRequiredUseCase>((ref) async {
       final repository = await ref.watch(inventoryRepositoryProvider.future);
       return IsReceiptDocumentRequiredUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [PostWarehouseTransferUseCase].
+final postWarehouseTransferUseCaseProvider =
+    FutureProvider<PostWarehouseTransferUseCase>((ref) async {
+      final repository = await ref.watch(inventoryRepositoryProvider.future);
+      final clock = ref.watch(clockProvider);
+      return PostWarehouseTransferUseCase(repository, clock);
+    }, retry: _noRetry);
+
+/// Provides [GetStockMovementDetailsUseCase].
+final getStockMovementDetailsUseCaseProvider =
+    FutureProvider<GetStockMovementDetailsUseCase>((ref) async {
+      final repository = await ref.watch(inventoryRepositoryProvider.future);
+      return GetStockMovementDetailsUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [UpdateStockMovementUseCase].
+final updateStockMovementUseCaseProvider =
+    FutureProvider<UpdateStockMovementUseCase>((ref) async {
+      final repository = await ref.watch(inventoryRepositoryProvider.future);
+      return UpdateStockMovementUseCase(repository);
     }, retry: _noRetry);

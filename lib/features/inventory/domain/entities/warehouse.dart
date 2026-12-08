@@ -1,5 +1,7 @@
 /// Represents a storage warehouse (`المخزن الرئيسي` or user-created warehouses).
 class Warehouse {
+  static const int defaultWarehouseId = 1;
+
   const Warehouse({
     required this.id,
     required this.name,

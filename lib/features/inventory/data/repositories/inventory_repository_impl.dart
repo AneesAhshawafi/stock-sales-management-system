@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
@@ -20,6 +21,7 @@ import '../../domain/entities/sale_stock_deduction_line.dart';
 import '../../domain/entities/stock_ledger_entry.dart';
 import '../../domain/entities/stock_movement.dart';
 import '../../domain/entities/stock_movement_line.dart';
+import '../../domain/entities/stock_movement_line_input.dart';
 import '../../domain/entities/stock_movement_type.dart';
 import '../../domain/repositories/inventory_repository.dart';
 import '../datasources/inventory_dao.dart';
@@ -54,11 +56,13 @@ class InventoryRepositoryImpl implements InventoryRepository {
   Future<List<ProductStockSummary>> getStockSummaries({
     String? searchQuery,
     bool activeOnly = true,
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     final rows = await _dao.queryStockSummaries(
       searchQuery: searchQuery,
       activeOnly: activeOnly,
+      warehouseId: warehouseId,
       tx: tx,
     );
     return rows.map(_mapSummaryRow).toList(growable: false);
@@ -67,20 +71,26 @@ class InventoryRepositoryImpl implements InventoryRepository {
   @override
   Future<ScaledQuantity> getProductBalance(
     int productId, {
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     await _requireProduct(productId, tx: tx, requireActive: false);
-    final rawBalance = await _dao.queryProductBalance(productId, tx: tx);
+    final rawBalance = await _dao.queryProductBalance(
+      productId,
+      warehouseId: warehouseId,
+      tx: tx,
+    );
     return ScaledQuantity(rawBalance);
   }
 
   @override
   Future<bool> hasOpeningBalance(
     int productId, {
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
     TransactionContext? tx,
   }) async {
     await _requireProduct(productId, tx: tx, requireActive: false);
-    return _dao.hasOpeningMovement(productId, tx: tx);
+    return _dao.hasOpeningMovement(productId, warehouseId: warehouseId, tx: tx);
   }
 
   @override
@@ -88,6 +98,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
     required int productId,
     required ScaledQuantity quantity,
     required DateTime occurredAt,
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
     String? description,
     int? createdByUserId,
     TransactionContext? tx,
@@ -99,11 +110,13 @@ class InventoryRepositoryImpl implements InventoryRepository {
     }
 
     return _runInTx(tx, (activeTx) async {
+      await _requireWarehouse(warehouseId, tx: activeTx);
       await _requireProduct(productId, tx: activeTx, requireActive: true);
       final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
 
       final alreadyOpened = await _dao.hasOpeningMovement(
         productId,
+        warehouseId: warehouseId,
         tx: activeTx,
       );
       if (alreadyOpened) {
@@ -113,11 +126,13 @@ class InventoryRepositoryImpl implements InventoryRepository {
         );
       }
 
-      final movementId = await _insertSingleLineMovement(
+      final movementId = await _insertMultiLineMovement(
         movementType: StockMovementType.opening,
         direction: MovementDirection.inDirection,
-        productId: productId,
-        quantity: quantity,
+        warehouseId: warehouseId,
+        lines: <StockMovementLineInput>[
+          StockMovementLineInput(productId: productId, quantity: quantity),
+        ],
         occurredAt: occurredAt,
         description: _normalizeOptionalText(description),
         documentNumber: null,
@@ -130,64 +145,65 @@ class InventoryRepositoryImpl implements InventoryRepository {
 
   @override
   Future<StockMovement> postReceipt({
-    required int productId,
-    required ScaledQuantity quantity,
+    int? productId,
+    ScaledQuantity? quantity,
+    List<StockMovementLineInput>? lines,
     required DateTime occurredAt,
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
     String? description,
     String? documentNumber,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
   }) {
-    if (!quantity.isPositive) {
-      throw const InvalidQuantityFailure();
-    }
+    final resolvedLines = _resolvePositiveLines(
+      productId: productId,
+      quantity: quantity,
+      lines: lines,
+    );
+    final resolvedDrafts = _mergeDrafts(
+      single: documentDraft,
+      multiple: documentDrafts,
+    );
 
     return _runInTx(tx, (activeTx) async {
-      final product = await _requireProduct(
-        productId,
-        tx: activeTx,
-        requireActive: true,
-      );
+      await _requireWarehouse(warehouseId, tx: activeTx);
       final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
 
       final isDocRequired = await isReceiptDocumentRequired(tx: activeTx);
-      if (isDocRequired && documentDraft == null) {
+      if (isDocRequired && resolvedDrafts.isEmpty) {
         throw const ValidationFailure(
           message: 'إرفاق صورة مستند التوريد مطلوب حسب إعدادات التطبيق.',
           code: 'receipt_document_required',
         );
       }
 
-      final hasOpening = await _dao.hasOpeningMovement(productId, tx: activeTx);
-      if (!hasOpening) {
-        if (!adoptZeroOpeningIfMissing) {
-          throw ZeroOpeningConfirmationRequiredFailure(
-            target: OpeningBalanceTarget.product,
-            productId: productId,
-            productName: product.name,
-          );
-        }
-
-        await _insertSingleLineMovement(
-          movementType: StockMovementType.opening,
-          direction: MovementDirection.inDirection,
-          productId: productId,
-          quantity: ScaledQuantity.zero,
-          occurredAt: occurredAt,
-          description: 'رصيد افتتاحي تلقائي (صفر)',
-          documentNumber: null,
-          createdByUserId: userId,
+      final productNames = <int, String>{};
+      for (final line in resolvedLines) {
+        final product = await _requireProduct(
+          line.productId,
           tx: activeTx,
+          requireActive: true,
         );
+        productNames[line.productId] = product.name;
       }
 
-      final receiptId = await _insertSingleLineMovement(
+      await _ensureOpeningBalancesForWarehouse(
+        warehouseId: warehouseId,
+        productNamesById: productNames,
+        occurredAt: occurredAt,
+        createdByUserId: userId,
+        adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+        tx: activeTx,
+      );
+
+      final receiptId = await _insertMultiLineMovement(
         movementType: StockMovementType.receipt,
         direction: MovementDirection.inDirection,
-        productId: productId,
-        quantity: quantity,
+        warehouseId: warehouseId,
+        lines: resolvedLines,
         occurredAt: occurredAt,
         description: _normalizeOptionalText(description),
         documentNumber: _normalizeOptionalText(documentNumber),
@@ -195,14 +211,11 @@ class InventoryRepositoryImpl implements InventoryRepository {
         tx: activeTx,
       );
 
-      if (documentDraft != null) {
-        await _commitPendingDocumentUseCase(
-          sourceType: DocumentSourceType.stockMovement,
-          sourceId: receiptId,
-          draft: documentDraft,
-          tx: activeTx,
-        );
-      }
+      await _commitDocumentDrafts(
+        sourceId: receiptId,
+        drafts: resolvedDrafts,
+        tx: activeTx,
+      );
 
       return _loadMovementById(receiptId, tx: activeTx);
     });
@@ -210,44 +223,43 @@ class InventoryRepositoryImpl implements InventoryRepository {
 
   @override
   Future<StockMovement> postIssue({
-    required int productId,
-    required ScaledQuantity quantity,
+    int? productId,
+    ScaledQuantity? quantity,
+    List<StockMovementLineInput>? lines,
     required DateTime occurredAt,
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
     String? description,
     String? documentNumber,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     int? createdByUserId,
     TransactionContext? tx,
   }) {
-    if (!quantity.isPositive) {
-      throw const InvalidQuantityFailure();
-    }
+    final resolvedLines = _resolvePositiveLines(
+      productId: productId,
+      quantity: quantity,
+      lines: lines,
+    );
+    final resolvedDrafts = _mergeDrafts(
+      single: documentDraft,
+      multiple: documentDrafts,
+    );
 
     return _runInTx(tx, (activeTx) async {
-      final product = await _requireProduct(
-        productId,
-        tx: activeTx,
-        requireActive: true,
-      );
+      await _requireWarehouse(warehouseId, tx: activeTx);
       final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
 
-      final available = ScaledQuantity(
-        await _dao.queryProductBalance(productId, tx: activeTx),
+      await _verifyOutboundLinesAvailability(
+        warehouseId: warehouseId,
+        lines: resolvedLines,
+        tx: activeTx,
       );
-      if (available < quantity) {
-        throw InsufficientStockFailure(
-          productId: productId,
-          productName: product.name,
-          availableQuantity: available,
-          requestedQuantity: quantity,
-        );
-      }
 
-      final issueId = await _insertSingleLineMovement(
+      final issueId = await _insertMultiLineMovement(
         movementType: StockMovementType.issue,
         direction: MovementDirection.outDirection,
-        productId: productId,
-        quantity: quantity,
+        warehouseId: warehouseId,
+        lines: resolvedLines,
         occurredAt: occurredAt,
         description: _normalizeOptionalText(description),
         documentNumber: _normalizeOptionalText(documentNumber),
@@ -255,16 +267,79 @@ class InventoryRepositoryImpl implements InventoryRepository {
         tx: activeTx,
       );
 
-      if (documentDraft != null) {
-        await _commitPendingDocumentUseCase(
-          sourceType: DocumentSourceType.stockMovement,
-          sourceId: issueId,
-          draft: documentDraft,
-          tx: activeTx,
-        );
-      }
+      await _commitDocumentDrafts(
+        sourceId: issueId,
+        drafts: resolvedDrafts,
+        tx: activeTx,
+      );
 
       return _loadMovementById(issueId, tx: activeTx);
+    });
+  }
+
+  @override
+  Future<StockMovement> postTransfer({
+    required int sourceWarehouseId,
+    required int targetWarehouseId,
+    required List<StockMovementLineInput> lines,
+    required DateTime occurredAt,
+    String? description,
+    String? documentNumber,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
+    bool adoptZeroOpeningIfMissing = false,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) {
+    if (sourceWarehouseId == targetWarehouseId) {
+      throw const ValidationFailure(
+        message: 'يجب اختيار مخزن مصدر ومخزن وجهة مختلفين.',
+        code: 'same_warehouse_transfer',
+      );
+    }
+    final resolvedLines = _resolvePositiveLines(lines: lines);
+
+    return _runInTx(tx, (activeTx) async {
+      await _requireWarehouse(sourceWarehouseId, tx: activeTx);
+      await _requireWarehouse(targetWarehouseId, tx: activeTx);
+      final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
+
+      final productNames = await _verifyOutboundLinesAvailability(
+        warehouseId: sourceWarehouseId,
+        lines: resolvedLines,
+        tx: activeTx,
+      );
+
+      // Ensure zero opening exists in target warehouse for transferred items
+      // without blocking automated callers.
+      await _ensureOpeningBalancesForWarehouse(
+        warehouseId: targetWarehouseId,
+        productNamesById: productNames,
+        occurredAt: occurredAt,
+        createdByUserId: userId,
+        adoptZeroOpeningIfMissing: true,
+        tx: activeTx,
+      );
+
+      final transferId = await _insertMultiLineMovement(
+        movementType: StockMovementType.transfer,
+        direction: MovementDirection.outDirection,
+        warehouseId: sourceWarehouseId,
+        targetWarehouseId: targetWarehouseId,
+        lines: resolvedLines,
+        occurredAt: occurredAt,
+        description: _normalizeOptionalText(description),
+        documentNumber: _normalizeOptionalText(documentNumber),
+        createdByUserId: userId,
+        tx: activeTx,
+      );
+
+      await _commitDocumentDrafts(
+        sourceId: transferId,
+        drafts: documentDrafts,
+        tx: activeTx,
+      );
+
+      return _loadMovementById(transferId, tx: activeTx);
     });
   }
 
@@ -273,6 +348,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
     required int saleId,
     required List<SaleStockDeductionLine> lines,
     required DateTime occurredAt,
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
     String? description,
     required int createdByUserId,
     required TransactionContext tx,
@@ -292,10 +368,9 @@ class InventoryRepositoryImpl implements InventoryRepository {
       }
     }
 
+    await _requireWarehouse(warehouseId, tx: tx);
     final userId = await _resolveActingUserId(createdByUserId, tx: tx);
 
-    // Aggregate requested quantities per product so duplicate lines for the
-    // same product cannot collectively exceed available stock.
     final totalsByProduct = <int, ScaledQuantity>{};
     for (final line in lines) {
       totalsByProduct[line.productId] =
@@ -316,7 +391,11 @@ class InventoryRepositoryImpl implements InventoryRepository {
         );
       }
       final available = ScaledQuantity(
-        await _dao.queryProductBalance(product.id, tx: tx),
+        await _dao.queryProductBalance(
+          product.id,
+          warehouseId: warehouseId,
+          tx: tx,
+        ),
       );
       if (available < entry.value) {
         throw InsufficientStockFailure(
@@ -336,6 +415,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
         movementTypeDbValue: StockMovementType.sale.dbValue,
         directionDbValue: MovementDirection.outDirection.dbValue,
         occurredAtIso: occurredAtIso,
+        warehouseId: warehouseId,
         description: _normalizeOptionalText(description),
         saleId: saleId,
         createdByUserId: userId,
@@ -357,6 +437,285 @@ class InventoryRepositoryImpl implements InventoryRepository {
     }
 
     return _loadMovementById(movementId, tx: tx);
+  }
+
+  @override
+  Future<StockMovement> updateMovement({
+    required int movementId,
+    required int warehouseId,
+    int? targetWarehouseId,
+    required List<StockMovementLineInput> lines,
+    required DateTime occurredAt,
+    String? description,
+    String? documentNumber,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    bool adoptZeroOpeningIfMissing = false,
+    TransactionContext? tx,
+  }) async {
+    if (movementId <= 0) {
+      throw const NotFoundFailure();
+    }
+
+    final result = await _runInTx(tx, (activeTx) async {
+      final header = await _dao.getMovementHeaderById(movementId, tx: activeTx);
+      if (header == null) {
+        throw const NotFoundFailure();
+      }
+      final status = LedgerStatus.fromDbValue(header['status']! as String);
+      if (status != LedgerStatus.posted) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تعديل حركة معكوسة أو غير معتمدة.',
+          code: 'cannot_edit_non_posted_movement',
+        );
+      }
+      final movementType = StockMovementType.fromDbValue(
+        header['movement_type']! as String,
+      );
+      if (movementType == StockMovementType.correction ||
+          movementType == StockMovementType.sale) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تعديل حركات البيع أو التصحيح مباشرة.',
+          code: 'cannot_edit_movement_type',
+        );
+      }
+
+      final oldWarehouseId =
+          header['warehouse_id'] as int? ?? DatabaseSchemaV2.defaultWarehouseId;
+      final oldTargetWarehouseId = header['target_warehouse_id'] as int?;
+      final userId = header['created_by']! as int;
+      final oldLineRows = await _dao.getMovementLinesByMovementIds(<int>[
+        movementId,
+      ], tx: activeTx);
+      final oldLines = oldLineRows.map(_mapLineRow).toList(growable: false);
+
+      await _requireWarehouse(warehouseId, tx: activeTx);
+      if (movementType == StockMovementType.transfer) {
+        if (targetWarehouseId == null || targetWarehouseId == warehouseId) {
+          throw const ValidationFailure(
+            message: 'يجب اختيار مخزن مصدر ومخزن وجهة مختلفين.',
+            code: 'same_warehouse_transfer',
+          );
+        }
+        await _requireWarehouse(targetWarehouseId, tx: activeTx);
+      } else if (targetWarehouseId != null) {
+        throw const ValidationFailure(
+          message: 'لا يدعم هذا النوع من الحركات مخزن وجهة.',
+          code: 'unexpected_target_warehouse',
+        );
+      }
+
+      if (lines.isEmpty) {
+        throw const ValidationFailure(
+          message: 'أضف منتجاً واحداً على الأقل.',
+          code: 'empty_movement_lines',
+        );
+      }
+
+      final productNames = <int, String>{};
+      if (movementType == StockMovementType.opening) {
+        if (lines.length != 1) {
+          throw const ValidationFailure(
+            message: 'الرصيد الافتتاحي يخص منتجاً واحداً فقط.',
+            code: 'opening_single_line_only',
+          );
+        }
+        if (lines.single.quantity.isNegative) {
+          throw const InvalidQuantityFailure(
+            message: AppErrorMessages.quantityMustBeNonNegative,
+          );
+        }
+        final product = await _requireProduct(
+          lines.single.productId,
+          tx: activeTx,
+          requireActive: true,
+        );
+        productNames[lines.single.productId] = product.name;
+
+        final oldProductId = oldLines.isEmpty ? null : oldLines.first.productId;
+        if (lines.single.productId != oldProductId ||
+            warehouseId != oldWarehouseId) {
+          final duplicateOpening = await _dao.hasOpeningMovement(
+            lines.single.productId,
+            warehouseId: warehouseId,
+            tx: activeTx,
+          );
+          if (duplicateOpening) {
+            throw DuplicateOpeningBalanceFailure(
+              target: OpeningBalanceTarget.product,
+              productId: lines.single.productId,
+            );
+          }
+        }
+      } else {
+        for (final line in lines) {
+          if (!line.quantity.isPositive) {
+            throw const InvalidQuantityFailure();
+          }
+          final product = await _requireProduct(
+            line.productId,
+            tx: activeTx,
+            requireActive: true,
+          );
+          productNames[line.productId] = product.name;
+        }
+      }
+
+      if (movementType == StockMovementType.receipt) {
+        final isDocRequired = await isReceiptDocumentRequired(tx: activeTx);
+        if (isDocRequired) {
+          final existingDocs = await _documentsRepository.listBySource(
+            sourceType: DocumentSourceType.stockMovement,
+            sourceId: movementId,
+            tx: activeTx,
+          );
+          final removedSet = removedDocumentIds.toSet();
+          final remainingCount =
+              existingDocs.where((d) => !removedSet.contains(d.id)).length +
+              addedDocuments.length;
+          if (remainingCount <= 0) {
+            throw const ValidationFailure(
+              message: 'إرفاق صورة مستند التوريد مطلوب حسب إعدادات التطبيق.',
+              code: 'receipt_document_required',
+            );
+          }
+        }
+        await _ensureOpeningBalancesForWarehouse(
+          warehouseId: warehouseId,
+          productNamesById: productNames,
+          occurredAt: occurredAt,
+          createdByUserId: userId,
+          adoptZeroOpeningIfMissing: adoptZeroOpeningIfMissing,
+          tx: activeTx,
+        );
+      } else if (movementType == StockMovementType.transfer &&
+          targetWarehouseId != null) {
+        await _ensureOpeningBalancesForWarehouse(
+          warehouseId: targetWarehouseId,
+          productNamesById: productNames,
+          occurredAt: occurredAt,
+          createdByUserId: userId,
+          adoptZeroOpeningIfMissing: true,
+          tx: activeTx,
+        );
+      }
+
+      try {
+        final updatedRows = await _dao.updateMovementHeader(
+          movementId: movementId,
+          warehouseId: warehouseId,
+          targetWarehouseId: movementType == StockMovementType.transfer
+              ? targetWarehouseId
+              : null,
+          occurredAtIso: IsoDate.formatTimestamp(occurredAt),
+          description: _normalizeOptionalText(description),
+          documentNumber: _normalizeOptionalText(documentNumber),
+          tx: activeTx,
+        );
+        if (updatedRows == 0) {
+          throw const ValidationFailure(
+            message: 'لا يمكن تعديل حركة معكوسة أو غير معتمدة.',
+            code: 'cannot_edit_non_posted_movement',
+          );
+        }
+
+        await _dao.deleteMovementLines(movementId, tx: activeTx);
+        for (final line in lines) {
+          await _dao.insertMovementLine(
+            movementId: movementId,
+            productId: line.productId,
+            quantityScaled: line.quantity.scaledValue,
+            tx: activeTx,
+          );
+        }
+      } on DatabaseException catch (error) {
+        throw _translateDbException(error, productId: lines.first.productId);
+      }
+
+      // Enforce non-negative stock across EVERY affected (product, warehouse).
+      final affectedWarehouses = <int>{
+        oldWarehouseId,
+        warehouseId,
+        ?oldTargetWarehouseId,
+        ?targetWarehouseId,
+      };
+      final affectedProducts = <int, String?>{
+        for (final oldLine in oldLines) oldLine.productId: oldLine.productName,
+        for (final newLine in lines)
+          newLine.productId: productNames[newLine.productId],
+      };
+
+      for (final pEntry in affectedProducts.entries) {
+        for (final wId in affectedWarehouses) {
+          final rawBalance = await _dao.queryProductBalance(
+            pEntry.key,
+            warehouseId: wId,
+            tx: activeTx,
+          );
+          if (rawBalance < 0) {
+            throw InsufficientStockFailure(
+              productId: pEntry.key,
+              productName: pEntry.value,
+              availableQuantity: ScaledQuantity.zero,
+              requestedQuantity: ScaledQuantity(-rawBalance),
+            );
+          }
+        }
+      }
+
+      List<String> deletedPaths = const <String>[];
+      if (removedDocumentIds.isNotEmpty) {
+        deletedPaths = await _documentsRepository.deleteByIdsForSource(
+          sourceType: DocumentSourceType.stockMovement,
+          sourceId: movementId,
+          documentIds: removedDocumentIds,
+          tx: activeTx,
+        );
+      }
+
+      await _commitDocumentDrafts(
+        sourceId: movementId,
+        drafts: addedDocuments,
+        tx: activeTx,
+      );
+
+      final updatedMovement = await _loadMovementById(movementId, tx: activeTx);
+      return (movement: updatedMovement, deletedPaths: deletedPaths);
+    });
+
+    if (tx == null && result.deletedPaths.isNotEmpty) {
+      await _documentsRepository.cleanupCommittedFiles(result.deletedPaths);
+    }
+
+    return result.movement;
+  }
+
+  @override
+  Future<StockLedgerEntry?> getMovementDetails(
+    int movementId, {
+    TransactionContext? tx,
+  }) async {
+    if (movementId <= 0) {
+      throw const NotFoundFailure();
+    }
+    final header = await _dao.getStockLedgerHeaderById(movementId, tx: tx);
+    if (header == null) {
+      return null;
+    }
+    final lineRows = await _dao.getMovementLinesByMovementIds(<int>[
+      movementId,
+    ], tx: tx);
+    final lines = lineRows.map(_mapLineRow).toList(growable: false);
+    final attachments = await _documentsRepository.listBySource(
+      sourceType: DocumentSourceType.stockMovement,
+      sourceId: movementId,
+      tx: tx,
+    );
+    return _mapLedgerEntry(
+      header: header,
+      lines: lines,
+      attachments: attachments,
+    );
   }
 
   @override
@@ -417,6 +776,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
   @override
   Future<List<StockLedgerEntry>> getStockLedger({
     int? productId,
+    int? warehouseId,
     StockMovementType? type,
     DateTime? day,
     int limit = 50,
@@ -426,6 +786,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
     final dayBounds = day == null ? null : IsoDate.localDayBounds(day);
     final headers = await _dao.queryStockLedgerHeaders(
       productId: productId,
+      warehouseId: warehouseId,
       movementTypeDbValue: type?.dbValue,
       startOccurredAtIso: dayBounds?.startInclusive,
       endOccurredAtIso: dayBounds?.endInclusive,
@@ -453,46 +814,26 @@ class InventoryRepositoryImpl implements InventoryRepository {
           .add(line);
     }
 
-    final attachments = await Future.wait<DocumentAttachment?>(
-      movementIds.map(
-        (id) => _documentsRepository.getBySource(
-          sourceType: DocumentSourceType.stockMovement,
-          sourceId: id,
-          tx: tx,
-        ),
-      ),
+    final docsBySource = await _documentsRepository.listBySourceIds(
+      sourceType: DocumentSourceType.stockMovement,
+      sourceIds: movementIds,
+      tx: tx,
     );
 
-    final entries = <StockLedgerEntry>[];
-    for (var i = 0; i < headers.length; i++) {
-      final row = headers[i];
-      final id = row['id']! as int;
-      entries.add(
-        StockLedgerEntry(
-          id: id,
-          movementType: StockMovementType.fromDbValue(
-            row['movement_type']! as String,
-          ),
-          direction: MovementDirection.fromDbValue(row['direction']! as String),
-          occurredAt: IsoDate.parseTimestamp(row['occurred_at']! as String),
-          description: row['description'] as String?,
-          documentNumber: row['document_number'] as String?,
-          saleId: row['sale_id'] as int?,
-          reversedId: row['reversed_id'] as int?,
-          reversedByMovementId: row['reversed_by_movement_id'] as int?,
-          createdByUserId: row['created_by']! as int,
-          createdByDisplayName: row['created_by_display_name']! as String,
-          status: LedgerStatus.fromDbValue(row['status']! as String),
-          createdAt: IsoDate.parseTimestamp(row['created_at']! as String),
-          lines: List<StockMovementLine>.unmodifiable(
-            linesByMovement[id] ?? const <StockMovementLine>[],
-          ),
-          attachment: attachments[i],
-        ),
-      );
-    }
-
-    return entries;
+    return headers
+        .map((row) {
+          final id = row['id']! as int;
+          return _mapLedgerEntry(
+            header: row,
+            lines: List<StockMovementLine>.unmodifiable(
+              linesByMovement[id] ?? const <StockMovementLine>[],
+            ),
+            attachments: List<DocumentAttachment>.unmodifiable(
+              docsBySource[id] ?? const <DocumentAttachment>[],
+            ),
+          );
+        })
+        .toList(growable: false);
   }
 
   @override
@@ -546,6 +887,9 @@ class InventoryRepositoryImpl implements InventoryRepository {
       );
     }
 
+    final warehouseId =
+        header['warehouse_id'] as int? ?? DatabaseSchemaV2.defaultWarehouseId;
+    final targetWarehouseId = header['target_warehouse_id'] as int?;
     final direction = MovementDirection.fromDbValue(
       header['direction']! as String,
     );
@@ -560,7 +904,16 @@ class InventoryRepositoryImpl implements InventoryRepository {
       );
     }
 
-    if (direction == MovementDirection.inDirection) {
+    final int? warehouseToCheck;
+    if (movementType == StockMovementType.transfer) {
+      warehouseToCheck = targetWarehouseId;
+    } else if (direction == MovementDirection.inDirection) {
+      warehouseToCheck = warehouseId;
+    } else {
+      warehouseToCheck = null;
+    }
+
+    if (warehouseToCheck != null) {
       final reductionsByProduct = <int, ScaledQuantity>{};
       final namesByProduct = <int, String?>{};
       for (final line in lines) {
@@ -572,7 +925,11 @@ class InventoryRepositoryImpl implements InventoryRepository {
 
       for (final entry in reductionsByProduct.entries) {
         final available = ScaledQuantity(
-          await _dao.queryProductBalance(entry.key, tx: tx),
+          await _dao.queryProductBalance(
+            entry.key,
+            warehouseId: warehouseToCheck,
+            tx: tx,
+          ),
         );
         if (available < entry.value) {
           throw InsufficientStockFailure(
@@ -603,6 +960,8 @@ class InventoryRepositoryImpl implements InventoryRepository {
         movementTypeDbValue: StockMovementType.correction.dbValue,
         directionDbValue: direction.opposite.dbValue,
         occurredAtIso: occurredAtIso,
+        warehouseId: warehouseId,
+        targetWarehouseId: targetWarehouseId,
         description: normalizedReason ?? 'عكس حركة #$movementId',
         reversedId: movementId,
         createdByUserId: userId,
@@ -626,11 +985,164 @@ class InventoryRepositoryImpl implements InventoryRepository {
     return _loadMovementById(correctionId, tx: tx);
   }
 
-  Future<int> _insertSingleLineMovement({
+  List<StockMovementLineInput> _resolvePositiveLines({
+    int? productId,
+    ScaledQuantity? quantity,
+    List<StockMovementLineInput>? lines,
+  }) {
+    final resolved =
+        lines ??
+        (productId != null && quantity != null
+            ? <StockMovementLineInput>[
+                StockMovementLineInput(
+                  productId: productId,
+                  quantity: quantity,
+                ),
+              ]
+            : const <StockMovementLineInput>[]);
+    if (resolved.isEmpty) {
+      throw const ValidationFailure(
+        message: 'أضف منتجاً واحداً على الأقل.',
+        code: 'empty_movement_lines',
+      );
+    }
+    final seen = <int>{};
+    for (final line in resolved) {
+      if (!line.quantity.isPositive) {
+        throw const InvalidQuantityFailure();
+      }
+      if (!seen.add(line.productId)) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تكرار نفس المنتج في أكثر من سطر.',
+          code: 'duplicate_product_line',
+        );
+      }
+    }
+    return resolved;
+  }
+
+  List<PendingDocumentDraft> _mergeDrafts({
+    PendingDocumentDraft? single,
+    List<PendingDocumentDraft> multiple = const <PendingDocumentDraft>[],
+  }) {
+    if (single == null) {
+      return multiple;
+    }
+    if (multiple.isEmpty) {
+      return <PendingDocumentDraft>[single];
+    }
+    if (multiple.contains(single)) {
+      return multiple;
+    }
+    return <PendingDocumentDraft>[single, ...multiple];
+  }
+
+  Future<Map<int, String>> _verifyOutboundLinesAvailability({
+    required int warehouseId,
+    required List<StockMovementLineInput> lines,
+    required TransactionContext tx,
+  }) async {
+    final productNames = <int, String>{};
+    for (final line in lines) {
+      final product = await _requireProduct(
+        line.productId,
+        tx: tx,
+        requireActive: true,
+      );
+      productNames[line.productId] = product.name;
+      final available = ScaledQuantity(
+        await _dao.queryProductBalance(
+          line.productId,
+          warehouseId: warehouseId,
+          tx: tx,
+        ),
+      );
+      if (available < line.quantity) {
+        throw InsufficientStockFailure(
+          productId: line.productId,
+          productName: product.name,
+          availableQuantity: available,
+          requestedQuantity: line.quantity,
+        );
+      }
+    }
+    return productNames;
+  }
+
+  Future<void> _ensureOpeningBalancesForWarehouse({
+    required int warehouseId,
+    required Map<int, String> productNamesById,
+    required DateTime occurredAt,
+    required int createdByUserId,
+    required bool adoptZeroOpeningIfMissing,
+    required TransactionContext tx,
+  }) async {
+    for (final entry in productNamesById.entries) {
+      final hasOpening = await _dao.hasOpeningMovement(
+        entry.key,
+        warehouseId: warehouseId,
+        tx: tx,
+      );
+      if (hasOpening) {
+        continue;
+      }
+      if (!adoptZeroOpeningIfMissing) {
+        throw ZeroOpeningConfirmationRequiredFailure(
+          target: OpeningBalanceTarget.product,
+          productId: entry.key,
+          productName: entry.value,
+        );
+      }
+      await _insertMultiLineMovement(
+        movementType: StockMovementType.opening,
+        direction: MovementDirection.inDirection,
+        warehouseId: warehouseId,
+        lines: <StockMovementLineInput>[
+          StockMovementLineInput(
+            productId: entry.key,
+            quantity: ScaledQuantity.zero,
+          ),
+        ],
+        occurredAt: occurredAt,
+        description: 'رصيد افتتاحي تلقائي (صفر)',
+        documentNumber: null,
+        createdByUserId: createdByUserId,
+        tx: tx,
+      );
+    }
+  }
+
+  Future<void> _commitDocumentDrafts({
+    required int sourceId,
+    required List<PendingDocumentDraft> drafts,
+    required TransactionContext tx,
+  }) async {
+    if (drafts.isEmpty) {
+      return;
+    }
+    if (drafts.length == 1) {
+      await _commitPendingDocumentUseCase(
+        sourceType: DocumentSourceType.stockMovement,
+        sourceId: sourceId,
+        draft: drafts.single,
+        tx: tx,
+      );
+      return;
+    }
+    await _documentsRepository.saveAllForSource(
+      sourceType: DocumentSourceType.stockMovement,
+      sourceId: sourceId,
+      drafts: drafts,
+      tx: tx,
+    );
+  }
+
+  Future<int> _insertMultiLineMovement({
     required StockMovementType movementType,
     required MovementDirection direction,
-    required int productId,
-    required ScaledQuantity quantity,
+    required int warehouseId,
+    int? targetWarehouseId,
+    required List<StockMovementLineInput> lines,
     required DateTime occurredAt,
     required String? description,
     required String? documentNumber,
@@ -644,6 +1156,8 @@ class InventoryRepositoryImpl implements InventoryRepository {
         movementTypeDbValue: movementType.dbValue,
         directionDbValue: direction.dbValue,
         occurredAtIso: occurredAtIso,
+        warehouseId: warehouseId,
+        targetWarehouseId: targetWarehouseId,
         description: description,
         documentNumber: documentNumber,
         createdByUserId: createdByUserId,
@@ -651,15 +1165,17 @@ class InventoryRepositoryImpl implements InventoryRepository {
         createdAtIso: createdAtIso,
         tx: tx,
       );
-      await _dao.insertMovementLine(
-        movementId: movementId,
-        productId: productId,
-        quantityScaled: quantity.scaledValue,
-        tx: tx,
-      );
+      for (final line in lines) {
+        await _dao.insertMovementLine(
+          movementId: movementId,
+          productId: line.productId,
+          quantityScaled: line.quantity.scaledValue,
+          tx: tx,
+        );
+      }
       return movementId;
     } on DatabaseException catch (error) {
-      throw _translateDbException(error, productId: productId);
+      throw _translateDbException(error, productId: lines.first.productId);
     }
   }
 
@@ -681,6 +1197,9 @@ class InventoryRepositoryImpl implements InventoryRepository {
       ),
       direction: MovementDirection.fromDbValue(header['direction']! as String),
       occurredAt: IsoDate.parseTimestamp(header['occurred_at']! as String),
+      warehouseId:
+          header['warehouse_id'] as int? ?? DatabaseSchemaV2.defaultWarehouseId,
+      targetWarehouseId: header['target_warehouse_id'] as int?,
       description: header['description'] as String?,
       documentNumber: header['document_number'] as String?,
       saleId: header['sale_id'] as int?,
@@ -692,6 +1211,19 @@ class InventoryRepositoryImpl implements InventoryRepository {
         lineRows.map(_mapLineRow).toList(growable: false),
       ),
     );
+  }
+
+  Future<void> _requireWarehouse(
+    int warehouseId, {
+    required TransactionContext? tx,
+  }) async {
+    final row = await _dao.queryWarehouseById(warehouseId, tx: tx);
+    if (row == null) {
+      throw const NotFoundFailure();
+    }
+    if ((row['is_active']! as int) != 1) {
+      throw const InactiveEntityFailure();
+    }
   }
 
   Future<({int id, String name, ProductType type})> _requireProduct(
@@ -729,6 +1261,40 @@ class InventoryRepositoryImpl implements InventoryRepository {
       throw const InactiveEntityFailure();
     }
     return createdByUserId;
+  }
+
+  static StockLedgerEntry _mapLedgerEntry({
+    required Map<String, Object?> header,
+    required List<StockMovementLine> lines,
+    required List<DocumentAttachment> attachments,
+  }) {
+    return StockLedgerEntry(
+      id: header['id']! as int,
+      movementType: StockMovementType.fromDbValue(
+        header['movement_type']! as String,
+      ),
+      direction: MovementDirection.fromDbValue(header['direction']! as String),
+      occurredAt: IsoDate.parseTimestamp(header['occurred_at']! as String),
+      warehouseId:
+          header['warehouse_id'] as int? ?? DatabaseSchemaV2.defaultWarehouseId,
+      warehouseName:
+          header['warehouse_name'] as String? ??
+          DatabaseSchemaV2.defaultWarehouseName,
+      targetWarehouseId: header['target_warehouse_id'] as int?,
+      targetWarehouseName: header['target_warehouse_name'] as String?,
+      description: header['description'] as String?,
+      documentNumber: header['document_number'] as String?,
+      saleId: header['sale_id'] as int?,
+      reversedId: header['reversed_id'] as int?,
+      reversedByMovementId: header['reversed_by_movement_id'] as int?,
+      createdByUserId: header['created_by']! as int,
+      createdByDisplayName: header['created_by_display_name']! as String,
+      status: LedgerStatus.fromDbValue(header['status']! as String),
+      createdAt: IsoDate.parseTimestamp(header['created_at']! as String),
+      lines: lines,
+      attachment: attachments.isEmpty ? null : attachments.first,
+      attachments: attachments,
+    );
   }
 
   static ProductStockSummary _mapSummaryRow(Map<String, Object?> row) {

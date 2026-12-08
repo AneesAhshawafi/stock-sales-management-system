@@ -10,25 +10,29 @@ import 'package:stock_sales_management_system/core/presentation/theme/app_spacin
 import 'package:stock_sales_management_system/core/presentation/theme/app_typography.dart';
 import 'package:stock_sales_management_system/core/presentation/widgets/widgets.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/widgets/multi_document_attachment_field.dart';
 
 import '../../domain/entities/stock_ledger_entry.dart';
 import '../../domain/entities/stock_movement_type.dart';
 import '../providers/inventory_providers.dart';
 import '../widgets/inventory_back_button.dart';
 import '../widgets/stock_semantic_badges.dart';
+import 'stock_movement_details_screen.dart';
 
 /// Audit log screen displaying stock movements with semantic type/direction
-/// badges, user display name, document preview, filters, and documented
-/// reversal (`عكس الحركة`).
+/// badges, warehouse routing, user display name, document gallery preview,
+/// filters, tap-for-details navigation, and reversal (`عكس الحركة`).
 class StockLedgerScreen extends ConsumerStatefulWidget {
   const StockLedgerScreen({
     super.key,
     this.initialProductId,
     this.initialProductName,
+    this.initialWarehouseId,
   });
 
   final int? initialProductId;
   final String? initialProductName;
+  final int? initialWarehouseId;
 
   @override
   ConsumerState<StockLedgerScreen> createState() => _StockLedgerScreenState();
@@ -37,6 +41,7 @@ class StockLedgerScreen extends ConsumerStatefulWidget {
 class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
   int? _productId;
   String? _productName;
+  int? _warehouseId;
   StockMovementType? _selectedType;
   DateTime? _selectedDay;
   final Set<int> _reversingMovementIds = <int>{};
@@ -46,10 +51,12 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
     super.initState();
     _productId = widget.initialProductId;
     _productName = widget.initialProductName;
+    _warehouseId = widget.initialWarehouseId;
   }
 
   StockLedgerFilter get _currentFilter => StockLedgerFilter(
     productId: _productId,
+    warehouseId: _warehouseId,
     type: _selectedType,
     day: _selectedDay,
   );
@@ -67,6 +74,14 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
     setState(() {
       _selectedDay = picked;
     });
+  }
+
+  Future<void> _openDetails(StockLedgerEntry entry) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => StockMovementDetailsScreen(movementId: entry.id),
+      ),
+    );
   }
 
   Future<void> _reverseEntry(StockLedgerEntry entry) async {
@@ -98,19 +113,18 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
       );
       if (!mounted) return;
       invalidateInventoryProviders(ref);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم عكس الحركة وتسجيل حركة التصحيح بنجاح.'),
-        ),
+      AppSnackBarFeedback.showSuccess(
+        context,
+        'تم عكس الحركة وتسجيل حركة التصحيح بنجاح.',
       );
     } on AppFailure catch (failure) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(failure.message)));
+      AppSnackBarFeedback.showError(context, failure);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppErrorMessages.transactionAborted)),
+      AppSnackBarFeedback.showError(
+        context,
+        AppErrorMessages.transactionAborted,
       );
     } finally {
       if (mounted) {
@@ -125,6 +139,7 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
     setState(() {
       _productId = null;
       _productName = null;
+      _warehouseId = null;
       _selectedType = null;
       _selectedDay = null;
     });
@@ -133,8 +148,12 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
   @override
   Widget build(BuildContext context) {
     final ledgerAsync = ref.watch(stockLedgerEntriesProvider(_currentFilter));
+    final warehouses = ref.watch(inventoryWarehousesProvider).value ?? const [];
     final hasFilter =
-        _productId != null || _selectedType != null || _selectedDay != null;
+        _productId != null ||
+        _warehouseId != null ||
+        _selectedType != null ||
+        _selectedDay != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -185,6 +204,29 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
                       ],
                     ),
                   ),
+                  if (warehouses.length > 1 || _warehouseId != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: <Widget>[
+                          _LedgerFilterChip(
+                            label: 'كل المخازن',
+                            selected: _warehouseId == null,
+                            onTap: () => setState(() => _warehouseId = null),
+                          ),
+                          for (final w in warehouses) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            _LedgerFilterChip(
+                              label: w.name,
+                              selected: _warehouseId == w.id,
+                              onTap: () => setState(() => _warehouseId = w.id),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                   if (_productId != null || _selectedDay != null) ...[
                     const SizedBox(height: AppSpacing.sm),
                     Wrap(
@@ -253,7 +295,7 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
                         ? EmptyStateView(
                             icon: LucideIcons.search,
                             title: 'لا توجد حركات مطابقة',
-                            description: 'جرّب تغيير نوع الحركة أو التاريخ أو مسح التصفية.',
+                            description: 'جرّب تغيير نوع الحركة أو المخزن أو التاريخ أو مسح التصفية.',
                             actionLabel: 'عرض كل الحركات',
                             actionIcon: LucideIcons.rotateCcw,
                             onAction: _resetFilters,
@@ -261,7 +303,7 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
                         : const EmptyStateView(
                             icon: LucideIcons.receiptText,
                             title: 'لا توجد حركات مخزون بعد',
-                            description: 'ستظهر هنا حركات الرصيد الافتتاحي والتوريد والتصريف والمبيعات.',
+                            description: 'ستظهر هنا حركات الرصيد الافتتاحي والتوريد والتصريف والتحويلات والمبيعات.',
                           ),
                   );
                 }
@@ -276,6 +318,7 @@ class _StockLedgerScreenState extends ConsumerState<StockLedgerScreen> {
                     return _StockLedgerCard(
                       entry: entry,
                       isReversing: _reversingMovementIds.contains(entry.id),
+                      onTap: () => _openDetails(entry),
                       onReverse: () => _reverseEntry(entry),
                     );
                   },
@@ -325,29 +368,48 @@ class _StockLedgerCard extends StatelessWidget {
   const _StockLedgerCard({
     required this.entry,
     required this.isReversing,
+    required this.onTap,
     required this.onReverse,
   });
 
   final StockLedgerEntry entry;
   final bool isReversing;
+  final VoidCallback onTap;
   final VoidCallback onReverse;
 
   @override
   Widget build(BuildContext context) {
     final timestampText =
         '${IsoDate.formatDate(entry.occurredAt)}  ${IsoDate.formatTimeHm(entry.occurredAt)}';
+    final attachments = entry.effectiveAttachments;
+    final warehouseText = entry.targetWarehouseName != null
+        ? 'من ${entry.warehouseName} إلى ${entry.targetWarehouseName}'
+        : entry.warehouseName;
 
     return AppCard(
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Wrap(
-            spacing: AppSpacing.xs,
-            runSpacing: AppSpacing.xs,
+          Row(
             children: <Widget>[
-              StockMovementTypeBadge(type: entry.movementType),
-              MovementDirectionBadge(direction: entry.direction),
-              LedgerStatusBadge(status: entry.status),
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: <Widget>[
+                    StockMovementTypeBadge(type: entry.movementType),
+                    if (entry.movementType != StockMovementType.transfer)
+                      MovementDirectionBadge(direction: entry.direction),
+                    LedgerStatusBadge(status: entry.status),
+                  ],
+                ),
+              ),
+              const Icon(
+                LucideIcons.chevronLeft,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -379,6 +441,11 @@ class _StockLedgerCard extends StatelessWidget {
               ),
           ],
           const SizedBox(height: AppSpacing.sm),
+          Text(
+            'المخزن: $warehouseText',
+            style: AppTypography.bodySmall.copyWith(color: AppColors.primary),
+          ),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             'التاريخ والوقت: $timestampText',
             style: AppTypography.asTabular(AppTypography.bodySmall),
@@ -425,9 +492,12 @@ class _StockLedgerCard extends StatelessWidget {
               ),
             ),
           ],
-          if (entry.attachment != null) ...[
+          if (attachments.length == 1) ...[
             const SizedBox(height: AppSpacing.md),
-            DocumentAttachmentField.posted(attachment: entry.attachment!),
+            DocumentAttachmentField.posted(attachment: attachments.first),
+          ] else if (attachments.length > 1) ...[
+            const SizedBox(height: AppSpacing.md),
+            MultiDocumentAttachmentField.posted(attachments: attachments),
           ],
           if (entry.canBeReversed) ...[
             const SizedBox(height: AppSpacing.md),

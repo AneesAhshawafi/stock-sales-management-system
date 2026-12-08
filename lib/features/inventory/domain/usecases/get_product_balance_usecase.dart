@@ -10,10 +10,18 @@ class GetProductBalanceUseCase {
 
   final InventoryRepository _repository;
 
-  Future<ScaledQuantity> call(int productId, {TransactionContext? tx}) {
+  Future<ScaledQuantity> call(
+    int productId, {
+    int? warehouseId,
+    TransactionContext? tx,
+  }) {
     if (productId <= 0) {
       throw const NotFoundFailure();
     }
-    return _repository.getProductBalance(productId, tx: tx);
+    return _repository.getProductBalance(
+      productId,
+      warehouseId: warehouseId,
+      tx: tx,
+    );
   }
 }

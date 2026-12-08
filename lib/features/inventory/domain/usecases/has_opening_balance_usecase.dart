@@ -9,10 +9,18 @@ class HasOpeningBalanceUseCase {
 
   final InventoryRepository _repository;
 
-  Future<bool> call(int productId, {TransactionContext? tx}) {
+  Future<bool> call(
+    int productId, {
+    int warehouseId = 1,
+    TransactionContext? tx,
+  }) {
     if (productId <= 0) {
       throw const NotFoundFailure();
     }
-    return _repository.hasOpeningBalance(productId, tx: tx);
+    return _repository.hasOpeningBalance(
+      productId,
+      warehouseId: warehouseId,
+      tx: tx,
+    );
   }
 }

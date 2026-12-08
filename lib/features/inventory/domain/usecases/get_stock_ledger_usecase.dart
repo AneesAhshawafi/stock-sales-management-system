@@ -14,6 +14,7 @@ class GetStockLedgerUseCase {
 
   Future<List<StockLedgerEntry>> call({
     int? productId,
+    int? warehouseId,
     StockMovementType? type,
     DateTime? day,
     int limit = 50,
@@ -24,6 +25,12 @@ class GetStockLedgerUseCase {
       throw const ValidationFailure(
         message: 'معرّف المنتج غير صالح.',
         code: 'invalid_product_id',
+      );
+    }
+    if (warehouseId != null && warehouseId <= 0) {
+      throw const ValidationFailure(
+        message: 'معرّف المخزن غير صالح.',
+        code: 'invalid_warehouse_id',
       );
     }
     if (limit <= 0) {
@@ -40,6 +47,7 @@ class GetStockLedgerUseCase {
     }
     return _repository.getStockLedger(
       productId: productId,
+      warehouseId: warehouseId,
       type: type,
       day: day,
       limit: limit,

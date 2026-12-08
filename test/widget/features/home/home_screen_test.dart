@@ -45,6 +45,7 @@ class _StubInventoryRepo implements InventoryRepository {
   Future<List<ProductStockSummary>> getStockSummaries({
     String? searchQuery,
     bool activeOnly = true,
+    int? warehouseId,
     dynamic tx,
   }) async {
     return <ProductStockSummary>[

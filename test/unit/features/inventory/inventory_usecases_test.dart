@@ -12,20 +12,24 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_ledger_entry.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_line.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_line_input.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/repositories/inventory_repository.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_product_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_stock_ledger_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_stock_movement_details_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_stock_summaries_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/has_opening_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/is_receipt_document_required_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/post_issue_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/post_opening_balance_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/post_receipt_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/post_warehouse_transfer_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/record_sale_deduction_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/resolve_active_user_id_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/reverse_sale_stock_movement_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/reverse_stock_movement_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/update_stock_movement_usecase.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product_type.dart';
 
 class _FixedClock implements Clock {
@@ -91,14 +95,21 @@ class _RecordingInventoryRepository implements InventoryRepository {
     );
   }
 
+  int? lastWarehouseId;
+  int? lastTargetWarehouseId;
+  List<StockMovementLineInput>? lastMovementLines;
+  StockLedgerEntry? nextDetails;
+
   @override
   Future<List<ProductStockSummary>> getStockSummaries({
     String? searchQuery,
     bool activeOnly = true,
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     lastSearchQuery = searchQuery;
     lastActiveOnly = activeOnly;
+    lastWarehouseId = warehouseId;
     return const <ProductStockSummary>[
       ProductStockSummary(
         productId: 1,
@@ -117,18 +128,22 @@ class _RecordingInventoryRepository implements InventoryRepository {
   @override
   Future<ScaledQuantity> getProductBalance(
     int productId, {
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     lastProductId = productId;
+    lastWarehouseId = warehouseId;
     return nextBalance;
   }
 
   @override
   Future<bool> hasOpeningBalance(
     int productId, {
+    int warehouseId = 1,
     TransactionContext? tx,
   }) async {
     lastProductId = productId;
+    lastWarehouseId = warehouseId;
     return nextHasOpening;
   }
 
@@ -137,6 +152,7 @@ class _RecordingInventoryRepository implements InventoryRepository {
     required int productId,
     required ScaledQuantity quantity,
     required DateTime occurredAt,
+    int warehouseId = 1,
     String? description,
     int? createdByUserId,
     TransactionContext? tx,
@@ -144,6 +160,7 @@ class _RecordingInventoryRepository implements InventoryRepository {
     lastProductId = productId;
     lastQuantity = quantity;
     lastOccurredAt = occurredAt;
+    lastWarehouseId = warehouseId;
     lastDescription = description;
     lastUserId = createdByUserId;
     return _sampleMovement(type: StockMovementType.opening);
@@ -151,22 +168,28 @@ class _RecordingInventoryRepository implements InventoryRepository {
 
   @override
   Future<StockMovement> postReceipt({
-    required int productId,
-    required ScaledQuantity quantity,
+    int? productId,
+    ScaledQuantity? quantity,
+    List<StockMovementLineInput>? lines,
     required DateTime occurredAt,
+    int warehouseId = 1,
     String? description,
     String? documentNumber,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
   }) async {
-    lastProductId = productId;
-    lastQuantity = quantity;
+    lastProductId = productId ?? lines?.first.productId;
+    lastQuantity = quantity ?? lines?.first.quantity;
+    lastMovementLines = lines;
     lastOccurredAt = occurredAt;
+    lastWarehouseId = warehouseId;
     lastDescription = description;
     lastDocumentNumber = documentNumber;
-    lastDraft = documentDraft;
+    lastDraft =
+        documentDraft ?? (documentDrafts.isEmpty ? null : documentDrafts.first);
     lastAdoptZeroOpening = adoptZeroOpeningIfMissing;
     lastUserId = createdByUserId;
     return _sampleMovement(type: StockMovementType.receipt);
@@ -174,24 +197,56 @@ class _RecordingInventoryRepository implements InventoryRepository {
 
   @override
   Future<StockMovement> postIssue({
-    required int productId,
-    required ScaledQuantity quantity,
+    int? productId,
+    ScaledQuantity? quantity,
+    List<StockMovementLineInput>? lines,
     required DateTime occurredAt,
+    int warehouseId = 1,
     String? description,
     String? documentNumber,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     int? createdByUserId,
     TransactionContext? tx,
   }) async {
-    lastProductId = productId;
-    lastQuantity = quantity;
+    lastProductId = productId ?? lines?.first.productId;
+    lastQuantity = quantity ?? lines?.first.quantity;
+    lastMovementLines = lines;
     lastOccurredAt = occurredAt;
+    lastWarehouseId = warehouseId;
     lastDescription = description;
     lastDocumentNumber = documentNumber;
-    lastDraft = documentDraft;
+    lastDraft =
+        documentDraft ?? (documentDrafts.isEmpty ? null : documentDrafts.first);
     lastUserId = createdByUserId;
     return _sampleMovement(
       type: StockMovementType.issue,
+      direction: MovementDirection.outDirection,
+    );
+  }
+
+  @override
+  Future<StockMovement> postTransfer({
+    required int sourceWarehouseId,
+    required int targetWarehouseId,
+    required List<StockMovementLineInput> lines,
+    required DateTime occurredAt,
+    String? description,
+    String? documentNumber,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
+    bool adoptZeroOpeningIfMissing = false,
+    int? createdByUserId,
+    TransactionContext? tx,
+  }) async {
+    lastWarehouseId = sourceWarehouseId;
+    lastTargetWarehouseId = targetWarehouseId;
+    lastMovementLines = lines;
+    lastOccurredAt = occurredAt;
+    lastDescription = description;
+    lastDocumentNumber = documentNumber;
+    lastUserId = createdByUserId;
+    return _sampleMovement(
+      type: StockMovementType.transfer,
       direction: MovementDirection.outDirection,
     );
   }
@@ -201,6 +256,7 @@ class _RecordingInventoryRepository implements InventoryRepository {
     required int saleId,
     required List<SaleStockDeductionLine> lines,
     required DateTime occurredAt,
+    int warehouseId = 1,
     String? description,
     required int createdByUserId,
     required TransactionContext tx,
@@ -208,12 +264,46 @@ class _RecordingInventoryRepository implements InventoryRepository {
     lastSaleId = saleId;
     lastSaleLines = lines;
     lastOccurredAt = occurredAt;
+    lastWarehouseId = warehouseId;
     lastDescription = description;
     lastUserId = createdByUserId;
     return _sampleMovement(
       type: StockMovementType.sale,
       direction: MovementDirection.outDirection,
     );
+  }
+
+  @override
+  Future<StockMovement> updateMovement({
+    required int movementId,
+    required int warehouseId,
+    int? targetWarehouseId,
+    required List<StockMovementLineInput> lines,
+    required DateTime occurredAt,
+    String? description,
+    String? documentNumber,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    bool adoptZeroOpeningIfMissing = false,
+    TransactionContext? tx,
+  }) async {
+    lastMovementId = movementId;
+    lastWarehouseId = warehouseId;
+    lastTargetWarehouseId = targetWarehouseId;
+    lastMovementLines = lines;
+    lastOccurredAt = occurredAt;
+    lastDescription = description;
+    lastDocumentNumber = documentNumber;
+    return _sampleMovement(type: StockMovementType.receipt);
+  }
+
+  @override
+  Future<StockLedgerEntry?> getMovementDetails(
+    int movementId, {
+    TransactionContext? tx,
+  }) async {
+    lastMovementId = movementId;
+    return nextDetails;
   }
 
   @override
@@ -255,6 +345,7 @@ class _RecordingInventoryRepository implements InventoryRepository {
   @override
   Future<List<StockLedgerEntry>> getStockLedger({
     int? productId,
+    int? warehouseId,
     StockMovementType? type,
     DateTime? day,
     int limit = 50,
@@ -262,6 +353,7 @@ class _RecordingInventoryRepository implements InventoryRepository {
     TransactionContext? tx,
   }) async {
     lastProductId = productId;
+    lastWarehouseId = warehouseId;
     lastLedgerType = type;
     lastLedgerDay = day;
     lastLedgerLimit = limit;
@@ -516,8 +608,100 @@ void main() {
       expect(repo.lastLedgerOffset, 5);
 
       expect(() => getLedger(productId: 0), throwsA(isA<ValidationFailure>()));
+      expect(
+        () => getLedger(warehouseId: 0),
+        throwsA(isA<ValidationFailure>()),
+      );
       expect(() => getLedger(limit: 0), throwsA(isA<ValidationFailure>()));
       expect(() => getLedger(offset: -1), throwsA(isA<ValidationFailure>()));
+    });
+
+    test('PostWarehouseTransferUseCase validates warehouses and distinct positive lines', () async {
+      final useCase = PostWarehouseTransferUseCase(repo, clock);
+
+      await expectLater(
+        useCase(
+          sourceWarehouseId: 1,
+          targetWarehouseId: 1,
+          lines: const <StockMovementLineInput>[
+            StockMovementLineInput(productId: 1, quantity: ScaledQuantity.one),
+          ],
+        ),
+        throwsA(isA<ValidationFailure>()),
+      );
+
+      await expectLater(
+        useCase(
+          sourceWarehouseId: 1,
+          targetWarehouseId: 2,
+          lines: const <StockMovementLineInput>[
+            StockMovementLineInput(productId: 1, quantity: ScaledQuantity.one),
+            StockMovementLineInput(productId: 1, quantity: ScaledQuantity.one),
+          ],
+        ),
+        throwsA(isA<ValidationFailure>()),
+      );
+
+      await useCase(
+        sourceWarehouseId: 1,
+        targetWarehouseId: 2,
+        lines: const <StockMovementLineInput>[
+          StockMovementLineInput(productId: 1, quantity: ScaledQuantity(2000)),
+          StockMovementLineInput(productId: 2, quantity: ScaledQuantity(3000)),
+        ],
+        description: ' نقل للفرع ',
+      );
+      expect(repo.lastWarehouseId, 1);
+      expect(repo.lastTargetWarehouseId, 2);
+      expect(repo.lastMovementLines, hasLength(2));
+      expect(repo.lastDescription, 'نقل للفرع');
+    });
+
+    test('UpdateStockMovementUseCase & GetStockMovementDetailsUseCase validate inputs and forward cleanly', () async {
+      final updateUseCase = UpdateStockMovementUseCase(repo);
+      final detailsUseCase = GetStockMovementDetailsUseCase(repo);
+
+      expect(() => detailsUseCase(0), throwsA(isA<NotFoundFailure>()));
+      await detailsUseCase(15);
+      expect(repo.lastMovementId, 15);
+
+      expect(
+        () => updateUseCase(
+          movementId: 0,
+          warehouseId: 1,
+          lines: const <StockMovementLineInput>[
+            StockMovementLineInput(productId: 1, quantity: ScaledQuantity.one),
+          ],
+          occurredAt: clock.now(),
+        ),
+        throwsA(isA<NotFoundFailure>()),
+      );
+
+      expect(
+        () => updateUseCase(
+          movementId: 5,
+          warehouseId: 1,
+          targetWarehouseId: 1,
+          lines: const <StockMovementLineInput>[
+            StockMovementLineInput(productId: 1, quantity: ScaledQuantity.one),
+          ],
+          occurredAt: clock.now(),
+        ),
+        throwsA(isA<ValidationFailure>()),
+      );
+
+      await updateUseCase(
+        movementId: 5,
+        warehouseId: 2,
+        lines: const <StockMovementLineInput>[
+          StockMovementLineInput(productId: 1, quantity: ScaledQuantity.zero),
+        ],
+        occurredAt: clock.now(),
+        description: '  تحديث  ',
+      );
+      expect(repo.lastMovementId, 5);
+      expect(repo.lastWarehouseId, 2);
+      expect(repo.lastDescription, 'تحديث');
     });
   });
 }

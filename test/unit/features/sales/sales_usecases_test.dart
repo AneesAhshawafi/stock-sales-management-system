@@ -151,6 +151,7 @@ class _FakeInventoryRepository implements InventoryRepository {
     required int saleId,
     required List<SaleStockDeductionLine> lines,
     required DateTime occurredAt,
+    int warehouseId = 1,
     String? description,
     int? createdByUserId,
     TransactionContext? tx,

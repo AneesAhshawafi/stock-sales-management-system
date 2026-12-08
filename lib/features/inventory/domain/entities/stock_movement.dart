@@ -13,6 +13,8 @@ class StockMovement {
     required this.createdByUserId,
     required this.status,
     required this.createdAt,
+    this.warehouseId = 1,
+    this.targetWarehouseId,
     this.description,
     this.documentNumber,
     this.saleId,
@@ -28,6 +30,8 @@ class StockMovement {
   final String? documentNumber;
   final int? saleId;
   final int? reversedId;
+  final int warehouseId;
+  final int? targetWarehouseId;
   final int createdByUserId;
   final LedgerStatus status;
   final DateTime createdAt;
@@ -38,6 +42,9 @@ class StockMovement {
     StockMovementType? movementType,
     MovementDirection? direction,
     DateTime? occurredAt,
+    int? warehouseId,
+    int? targetWarehouseId,
+    bool clearTargetWarehouseId = false,
     String? description,
     bool clearDescription = false,
     String? documentNumber,
@@ -56,6 +63,10 @@ class StockMovement {
       movementType: movementType ?? this.movementType,
       direction: direction ?? this.direction,
       occurredAt: occurredAt ?? this.occurredAt,
+      warehouseId: warehouseId ?? this.warehouseId,
+      targetWarehouseId: clearTargetWarehouseId
+          ? null
+          : (targetWarehouseId ?? this.targetWarehouseId),
       description: clearDescription ? null : (description ?? this.description),
       documentNumber: clearDocumentNumber
           ? null
@@ -81,6 +92,8 @@ class StockMovement {
             other.documentNumber == documentNumber &&
             other.saleId == saleId &&
             other.reversedId == reversedId &&
+            other.warehouseId == warehouseId &&
+            other.targetWarehouseId == targetWarehouseId &&
             other.createdByUserId == createdByUserId &&
             other.status == status &&
             other.createdAt == createdAt &&
@@ -97,6 +110,8 @@ class StockMovement {
     documentNumber,
     saleId,
     reversedId,
+    warehouseId,
+    targetWarehouseId,
     createdByUserId,
     status,
     createdAt,
@@ -107,6 +122,7 @@ class StockMovement {
   String toString() {
     return 'StockMovement(id: $id, movementType: $movementType, '
         'direction: $direction, occurredAt: $occurredAt, '
+        'warehouseId: $warehouseId, targetWarehouseId: $targetWarehouseId, '
         'saleId: $saleId, reversedId: $reversedId, status: $status, '
         'lines: ${lines.length})';
   }
