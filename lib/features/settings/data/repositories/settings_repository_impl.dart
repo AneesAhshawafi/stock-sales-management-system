@@ -119,6 +119,21 @@ class SettingsRepositoryImpl implements SettingsRepository {
     final schemaVersion =
         int.tryParse(map[AppSettingKeys.schemaVersion] ?? '') ??
         DatabaseSchemaV2.version;
+    final parsedSalesWarehouseId = int.tryParse(
+      map[AppSettingKeys.salesWarehouseId] ?? '',
+    );
+    final salesWarehouseId =
+        (parsedSalesWarehouseId != null && parsedSalesWarehouseId > 0)
+        ? parsedSalesWarehouseId
+        : DatabaseSchemaV2.defaultWarehouseId;
+    final enableCentralWorkingDate =
+        (map[AppSettingKeys.enableCentralWorkingDate] ?? 'true')
+            .toLowerCase() ==
+        'true';
+    final enableOperationDateReminder =
+        (map[AppSettingKeys.enableOperationDateReminder] ?? 'true')
+            .toLowerCase() ==
+        'true';
 
     DateTime? lastBackupAt;
     final rawBackupAt = map[SettingsDao.lastBackupAtKey];
@@ -137,6 +152,9 @@ class SettingsRepositoryImpl implements SettingsRepository {
       schemaVersion: schemaVersion,
       onboardingCompleted: onboardingCompleted,
       lastBackupAt: lastBackupAt,
+      salesWarehouseId: salesWarehouseId,
+      enableCentralWorkingDate: enableCentralWorkingDate,
+      enableOperationDateReminder: enableOperationDateReminder,
     );
   }
 
@@ -161,6 +179,35 @@ class SettingsRepositoryImpl implements SettingsRepository {
     return _dao.upsertSetting(
       key: AppSettingKeys.onboardingCompleted,
       value: completed ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<bool> isActiveWarehouseExists(int warehouseId) {
+    return _dao.isActiveWarehouseExists(warehouseId);
+  }
+
+  @override
+  Future<void> setSalesWarehouseId(int warehouseId) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.salesWarehouseId,
+      value: warehouseId.toString(),
+    );
+  }
+
+  @override
+  Future<void> setEnableCentralWorkingDate(bool enabled) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.enableCentralWorkingDate,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<void> setEnableOperationDateReminder(bool enabled) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.enableOperationDateReminder,
+      value: enabled ? 'true' : 'false',
     );
   }
 

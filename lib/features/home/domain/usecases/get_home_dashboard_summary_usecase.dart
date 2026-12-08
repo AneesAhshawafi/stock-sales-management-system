@@ -50,6 +50,7 @@ class GetHomeDashboardSummaryUseCase {
       lowStockAlerts: lowStockAlerts,
       activeUserDisplayName: activeUserDisplayName,
       lastBackupAt: settings.lastBackupAt,
+      enableCentralWorkingDate: settings.enableCentralWorkingDate,
     );
   }
 }

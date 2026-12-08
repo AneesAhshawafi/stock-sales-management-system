@@ -37,9 +37,10 @@
   - `core_providers.dart` + ملف `<feature>_providers.dart` لكل فتشر.
 - **التوجيه والهيكل والسمة (`lib/core/router/` و `lib/core/presentation/`):**
   - `router/app_routes.dart`, `router/app_router.dart`
+  - `presentation/providers/`: `working_date_provider.dart` (`centralWorkingDateProvider` للتاريخ المركزي على مستوى الجلسة)
   - `presentation/shell/`: `app_shell_scaffold.dart`, `app_drawer.dart`, `shell_placeholder_screens.dart`
   - `presentation/theme/`: `app_colors.dart`, `app_typography.dart`, `app_spacing.dart`, `app_motion.dart`, `app_theme.dart`
-  - `presentation/widgets/`: `widgets.dart` (يصدّر: `app_buttons.dart`, `app_card.dart`, `confirm_action_dialog.dart`, `empty_state_view.dart`, `labeled_input_field.dart`, `motion_state_switcher.dart`, `semantic_badge.dart`).
+  - `presentation/widgets/`: `widgets.dart` (يصدّر: `app_buttons.dart`, `app_card.dart`, `confirm_action_dialog.dart`, `empty_state_view.dart`, `labeled_input_field.dart`, `motion_state_switcher.dart`, `operation_date_reminder_banner.dart`, `semantic_badge.dart`).
 
 ---
 
@@ -191,7 +192,7 @@
 ## 8. اختبارات النواة والمزالق المهمة
 
 - **ملفات الاختبار:**
-  - `test/architecture_check_test.dart`, `test/smoke_test.dart`, `test/p1_assets_and_icons_test.dart`, `test/widget/app_shell_test.dart`
+  - `test/architecture_check_test.dart`, `test/smoke_test.dart`, `test/p1_assets_and_icons_test.dart`, `test/widget/app_shell_test.dart`, `test/widget/core/working_date_widget_test.dart`
   - `test/unit/core/`: `app_failure_test.dart`, `app_paths_test.dart`, `clock_and_iso_date_test.dart`, `local_user_test.dart`, `money_test.dart`, `scaled_quantity_test.dart`
   - `test/integration/core/`: `app_database_schema_v1_test.dart`, `app_database_schema_v2_test.dart`, `core_providers_test.dart`, و`test/integration/e2e_full_lifecycle_test.dart`.
 - **مزالق للذكاء الاصطناعي:**

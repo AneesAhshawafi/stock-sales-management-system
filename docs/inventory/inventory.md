@@ -5,7 +5,7 @@
 ---
 
 ## 1. حدود المسؤولية (Ownership)
-- **تملك:** جداول `stock_movements` و`stock_movement_lines` وحساب `currentBalance` وتنبيهات `isLowStock` وسجل الحركات (`StockLedgerEntry`).
+- **تملك:** جداول `warehouses` و`stock_movements` و`stock_movement_lines` وحساب `currentBalance` وتنبيهات `isLowStock` وسجل الحركات (`StockLedgerEntry`) وكيانات وعقود المخازن (`Warehouse`, `WarehousesRepository`).
 - **لا تملك:** شاشات الفواتير (في `sales`)، ولا حفظ ملفات المستندات على القرص (تفوّض التثبيت الذري إلى `CommitPendingDocumentUseCase` في `documents`).
 - **تعتمد على:** `products_units` (جدول `products` و`units`), `settings` (`app_settings.require_receipt_document`, `active_user_id`).
 
@@ -14,12 +14,12 @@
 ## 2. خريطة الملفات الكاملة (Exact File Map)
 - **DI (`lib/core/di/`):** `inventory_providers.dart`
 - **Domain (`lib/features/inventory/domain/`):**
-  - `entities/`: `ledger_status.dart`, `movement_direction.dart`, `product_stock_summary.dart`, `sale_stock_deduction_line.dart`, `stock_ledger_entry.dart`, `stock_movement.dart`, `stock_movement_line.dart`, `stock_movement_type.dart`
-  - `repositories/`: `inventory_repository.dart`
-  - `usecases/`: `get_stock_summaries_usecase.dart`, `get_product_balance_usecase.dart`, `has_opening_balance_usecase.dart`, `resolve_active_user_id_usecase.dart`, `post_opening_balance_usecase.dart`, `post_receipt_usecase.dart`, `post_issue_usecase.dart`, `record_sale_deduction_usecase.dart`, `reverse_stock_movement_usecase.dart`, `reverse_sale_stock_movement_usecase.dart`, `get_stock_ledger_usecase.dart`, `is_receipt_document_required_usecase.dart`
+  - `entities/`: `ledger_status.dart`, `movement_direction.dart`, `product_stock_summary.dart`, `sale_stock_deduction_line.dart`, `stock_ledger_entry.dart`, `stock_movement.dart`, `stock_movement_line.dart`, `stock_movement_type.dart`, `warehouse.dart`
+  - `repositories/`: `inventory_repository.dart`, `warehouses_repository.dart`
+  - `usecases/`: `get_stock_summaries_usecase.dart`, `get_product_balance_usecase.dart`, `has_opening_balance_usecase.dart`, `resolve_active_user_id_usecase.dart`, `post_opening_balance_usecase.dart`, `post_receipt_usecase.dart`, `post_issue_usecase.dart`, `record_sale_deduction_usecase.dart`, `reverse_stock_movement_usecase.dart`, `reverse_sale_stock_movement_usecase.dart`, `get_stock_ledger_usecase.dart`, `is_receipt_document_required_usecase.dart`, `get_warehouses_usecase.dart`, `create_warehouse_usecase.dart`, `rename_warehouse_usecase.dart`
 - **Data (`lib/features/inventory/data/`):**
-  - `datasources/`: `inventory_dao.dart`
-  - `repositories/`: `inventory_repository_impl.dart`
+  - `datasources/`: `inventory_dao.dart`, `warehouses_dao.dart`
+  - `repositories/`: `inventory_repository_impl.dart`, `warehouses_repository_impl.dart`
 - **Presentation (`lib/features/inventory/presentation/`):**
   - `inventory_routes.dart`
   - `providers/`: `inventory_providers.dart`
@@ -103,5 +103,5 @@
 
 ## 8. الاختبارات المرتبطة (Tests)
 - **Unit:** `test/unit/features/inventory/inventory_usecases_test.dart`
-- **Integration (SQLite):** `test/integration/features/inventory/inventory_sqlite_test.dart`
+- **Integration (SQLite):** `test/integration/features/inventory/inventory_sqlite_test.dart`, `test/integration/features/inventory/warehouses_sqlite_test.dart`
 - **Widget:** `test/widget/features/inventory/inventory_screens_test.dart`

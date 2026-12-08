@@ -130,4 +130,21 @@ class SettingsDao {
       <Object?>[key, value],
     );
   }
+
+  Future<bool> isActiveWarehouseExists(
+    int warehouseId, {
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.rawQuery(
+      '''
+      SELECT 1 AS exists_flag
+      FROM ${DbTables.warehouses}
+      WHERE id = ? AND is_active = 1
+      LIMIT 1
+      ''',
+      <Object?>[warehouseId],
+    );
+    return rows.isNotEmpty;
+  }
 }

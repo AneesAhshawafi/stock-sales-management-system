@@ -1,6 +1,6 @@
 # توثيق فيتشر الشاشة الرئيسية (`home`)
 
-> **النطاق:** لوحة المتابعة اليومية المختصرة التي تجمّع رصيد الخزنة الحالي، عدد المنتجات النشطة، تنبيهات انخفاض المخزون، والاختصارات السريعة للعمليات اليومية دون طبقة `data/` مستقلة.
+> **النطاق:** لوحة المتابعة اليومية المختصرة التي تجمّع بطاقة التاريخ المركزي للعمليات (قابل للإخفاء من الإعدادات)، رصيد الخزنة الحالي، عدد المنتجات النشطة، تنبيهات انخفاض المخزون، والاختصارات السريعة للعمليات اليومية دون طبقة `data/` مستقلة.
 
 ---
 
@@ -37,9 +37,10 @@
 ---
 
 ## 4. الكيانات وحالات الاستخدام (Domain)
-- **`HomeDashboardSummary`:** `{Money cashBalance, int activeProductsCount, List<ProductStockSummary> lowStockAlerts, String activeUserDisplayName, DateTime? lastBackupAt}`.
+- **`HomeDashboardSummary`:** `{Money cashBalance, int activeProductsCount, List<ProductStockSummary> lowStockAlerts, String activeUserDisplayName, DateTime? lastBackupAt, bool enableCentralWorkingDate = true}`.
 - **`GetHomeDashboardSummaryUseCase`:**
   - ينفّذ بالتوازي: `GetCurrentCashBalanceUseCase()`, `GetStockSummariesUseCase(activeOnly: true)`, `GetAppSettingsUseCase()`, `GetUsersUseCase()`.
+  - يمرّر `settings.enableCentralWorkingDate` لعرض/إخفاء بطاقة التاريخ المركزي `_CentralWorkingDateCard` المرتبطة بمزوّد الجلسة `centralWorkingDateProvider` (مع تنبيه وزر `العودة لليوم` عند اختلافه عن تاريخ اليوم الفعلي).
   - يرشّح `lowStockAlerts` حيث `item.isLowStock == true`.
   - يطابق `settings.activeUserId` مع قائمة المستخدمين لاستخراج `activeUserDisplayName` (مع الرجوع إلى `LocalUser.defaultPrimaryDisplayName`).
 

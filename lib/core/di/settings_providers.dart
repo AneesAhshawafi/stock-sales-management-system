@@ -10,7 +10,10 @@ import '../../features/settings/domain/usecases/get_app_settings_usecase.dart';
 import '../../features/settings/domain/usecases/get_users_usecase.dart';
 import '../../features/settings/domain/usecases/rename_user_usecase.dart';
 import '../../features/settings/domain/usecases/set_active_user_usecase.dart';
+import '../../features/settings/domain/usecases/set_central_working_date_enabled_usecase.dart';
+import '../../features/settings/domain/usecases/set_operation_date_reminder_enabled_usecase.dart';
 import '../../features/settings/domain/usecases/set_require_receipt_document_usecase.dart';
+import '../../features/settings/domain/usecases/set_sales_warehouse_usecase.dart';
 import '../../features/settings/domain/usecases/toggle_user_active_usecase.dart';
 import 'core_providers.dart';
 
@@ -99,10 +102,55 @@ final completeOnboardingUseCaseProvider =
       return CompleteOnboardingUseCase(repository);
     }, retry: _noRetry);
 
+/// Provides [SetSalesWarehouseUseCase].
+final setSalesWarehouseUseCaseProvider =
+    FutureProvider<SetSalesWarehouseUseCase>((ref) async {
+      final repository = await ref.watch(settingsRepositoryProvider.future);
+      return SetSalesWarehouseUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [SetCentralWorkingDateEnabledUseCase].
+final setCentralWorkingDateEnabledUseCaseProvider =
+    FutureProvider<SetCentralWorkingDateEnabledUseCase>((ref) async {
+      final repository = await ref.watch(settingsRepositoryProvider.future);
+      return SetCentralWorkingDateEnabledUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [SetOperationDateReminderEnabledUseCase].
+final setOperationDateReminderEnabledUseCaseProvider =
+    FutureProvider<SetOperationDateReminderEnabledUseCase>((ref) async {
+      final repository = await ref.watch(settingsRepositoryProvider.future);
+      return SetOperationDateReminderEnabledUseCase(repository);
+    }, retry: _noRetry);
+
 /// Resolves whether the first-launch onboarding has been completed.
 final onboardingCompletedProvider = FutureProvider<bool>((ref) async {
   ref.watch(settingsVersionProvider);
   final getSettings = await ref.watch(getAppSettingsUseCaseProvider.future);
   final state = await getSettings();
   return state.onboardingCompleted;
+}, retry: _noRetry);
+
+/// Resolves the active warehouse ID linked to Sales.
+final salesWarehouseIdProvider = FutureProvider<int>((ref) async {
+  ref.watch(settingsVersionProvider);
+  final getSettings = await ref.watch(getAppSettingsUseCaseProvider.future);
+  final state = await getSettings();
+  return state.salesWarehouseId;
+}, retry: _noRetry);
+
+/// Resolves whether the Home central working-date card is enabled.
+final enableCentralWorkingDateProvider = FutureProvider<bool>((ref) async {
+  ref.watch(settingsVersionProvider);
+  final getSettings = await ref.watch(getAppSettingsUseCaseProvider.future);
+  final state = await getSettings();
+  return state.enableCentralWorkingDate;
+}, retry: _noRetry);
+
+/// Resolves whether operation date reminder banners are enabled.
+final enableOperationDateReminderProvider = FutureProvider<bool>((ref) async {
+  ref.watch(settingsVersionProvider);
+  final getSettings = await ref.watch(getAppSettingsUseCaseProvider.future);
+  final state = await getSettings();
+  return state.enableOperationDateReminder;
 }, retry: _noRetry);

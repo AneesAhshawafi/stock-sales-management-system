@@ -3,10 +3,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/di/home_providers.dart';
+import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/core/domain/scaled_quantity.dart';
+import 'package:stock_sales_management_system/core/presentation/providers/working_date_provider.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_theme.dart';
 import 'package:stock_sales_management_system/core/router/app_routes.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/repositories/cashbox_repository.dart';
@@ -21,6 +24,13 @@ import 'package:stock_sales_management_system/features/settings/domain/entities/
 import 'package:stock_sales_management_system/features/settings/domain/repositories/settings_repository.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_app_settings_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_users_usecase.dart';
+
+class _FixedClock implements Clock {
+  const _FixedClock(this.value);
+  final DateTime value;
+  @override
+  DateTime now() => value;
+}
 
 class _StubCashboxRepo implements CashboxRepository {
   @override
@@ -177,4 +187,109 @@ void main() {
       expect(find.text('more'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'HomeScreen central working date card shows custom-date alert/reset and respects enableCentralWorkingDate setting',
+    (tester) async {
+      final fixedToday = DateTime(2026, 12, 8, 10, 0);
+      var enableCentral = true;
+
+      final router = GoRouter(
+        initialLocation: AppRoutes.home,
+        routes: <RouteBase>[
+          GoRoute(
+            path: AppRoutes.home,
+            builder: (context, state) => const HomeScreen(),
+          ),
+        ],
+      );
+
+      final fakeSettings = _ToggleableSettingsRepo(() => enableCentral);
+      final fakeUseCase = GetHomeDashboardSummaryUseCase(
+        getCurrentCashBalance: GetCurrentCashBalanceUseCase(_StubCashboxRepo()),
+        getStockSummaries: GetStockSummariesUseCase(_StubInventoryRepo()),
+        getAppSettings: GetAppSettingsUseCase(fakeSettings),
+        getUsers: GetUsersUseCase(fakeSettings),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clockProvider.overrideWithValue(_FixedClock(fixedToday)),
+            getHomeDashboardSummaryUseCaseProvider.overrideWith(
+              (ref) async => fakeUseCase,
+            ),
+          ],
+          child: MaterialApp.router(
+            locale: const Locale('ar'),
+            supportedLocales: const <Locale>[Locale('ar')],
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('central_working_date_card')),
+        findsOneWidget,
+      );
+      expect(find.text('2026-12-08'), findsOneWidget);
+      expect(find.byKey(const Key('central_date_reset_button')), findsNothing);
+
+      // Change central working date to another day -> shows warning & reset button.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      );
+      container
+          .read(centralWorkingDateProvider.notifier)
+          .setDate(DateTime(2026, 12, 5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2026-12-05'), findsOneWidget);
+      expect(
+        find.byKey(const Key('central_date_reset_button')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('central_date_reset_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('2026-12-08'), findsOneWidget);
+      expect(find.byKey(const Key('central_date_reset_button')), findsNothing);
+
+      // Disabling central working date hides the card completely.
+      enableCentral = false;
+      container.read(settingsVersionProvider.notifier).bump();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('central_working_date_card')), findsNothing);
+    },
+  );
+}
+
+class _ToggleableSettingsRepo implements SettingsRepository {
+  _ToggleableSettingsRepo(this._readEnabled);
+
+  final bool Function() _readEnabled;
+
+  @override
+  Future<AppSettingsState> getAppSettings() async => AppSettingsState(
+    activeUserId: 1,
+    requireReceiptDocument: false,
+    currency: 'YER',
+    schemaVersion: 2,
+    enableCentralWorkingDate: _readEnabled(),
+  );
+
+  @override
+  Future<List<LocalUser>> getUsers() async => const <LocalUser>[
+    LocalUser(id: 1, displayName: 'المستخدم الرئيسي', isActive: true),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

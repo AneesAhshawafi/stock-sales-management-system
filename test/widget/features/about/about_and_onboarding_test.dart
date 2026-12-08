@@ -53,6 +53,22 @@ class _InMemoryOnboardingSettingsRepository implements SettingsRepository {
   }
 
   @override
+  Future<bool> isActiveWarehouseExists(int warehouseId) async =>
+      warehouseId == 1;
+
+  @override
+  Future<void> setSalesWarehouseId(int warehouseId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> setEnableCentralWorkingDate(bool enabled) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> setEnableOperationDateReminder(bool enabled) =>
+      throw UnimplementedError();
+
+  @override
   Future<LocalUser> createUser(String displayName) =>
       throw UnimplementedError();
 

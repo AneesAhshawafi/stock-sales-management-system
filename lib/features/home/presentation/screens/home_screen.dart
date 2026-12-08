@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:stock_sales_management_system/core/di/core_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
+import 'package:stock_sales_management_system/core/presentation/providers/working_date_provider.dart';
 import 'package:stock_sales_management_system/core/presentation/shell/app_shell_scaffold.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_colors.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_spacing.dart';
@@ -64,16 +66,49 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _HomeContent extends StatelessWidget {
+class _HomeContent extends ConsumerWidget {
   const _HomeContent({required this.summary});
 
   final HomeDashboardSummary summary;
 
+  Future<void> _pickCentralDate(
+    BuildContext context,
+    WidgetRef ref,
+    DateTime currentDate,
+  ) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: currentDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      locale: const Locale('ar'),
+    );
+    if (picked == null) return;
+    ref.read(centralWorkingDateProvider.notifier).setDate(picked);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workingDate = ref.watch(centralWorkingDateProvider);
+    final now = ref.watch(clockProvider).now();
+    final isDifferentFromToday =
+        workingDate.year != now.year ||
+        workingDate.month != now.month ||
+        workingDate.day != now.day;
+
     return ListView(
       padding: AppSpacing.pagePadding,
       children: <Widget>[
+        if (summary.enableCentralWorkingDate) ...<Widget>[
+          _CentralWorkingDateCard(
+            workingDate: workingDate,
+            isDifferentFromToday: isDifferentFromToday,
+            onPickDate: () => _pickCentralDate(context, ref, workingDate),
+            onResetToToday: () =>
+                ref.read(centralWorkingDateProvider.notifier).resetToToday(),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         _CashboxBalanceHeroCard(summary: summary),
         const SizedBox(height: AppSpacing.md),
         _ActiveProductsCountCard(count: summary.activeProductsCount),
@@ -84,6 +119,95 @@ class _HomeContent extends StatelessWidget {
         const SizedBox(height: AppSpacing.lg),
         _LowStockAlertsSection(alerts: summary.lowStockAlerts),
       ],
+    );
+  }
+}
+
+class _CentralWorkingDateCard extends StatelessWidget {
+  const _CentralWorkingDateCard({
+    required this.workingDate,
+    required this.isDifferentFromToday,
+    required this.onPickDate,
+    required this.onResetToToday,
+  });
+
+  final DateTime workingDate;
+  final bool isDifferentFromToday;
+  final VoidCallback onPickDate;
+  final VoidCallback onResetToToday;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      key: const Key('central_working_date_card'),
+      backgroundColor: isDifferentFromToday
+          ? AppColors.warningSurface
+          : AppColors.card,
+      borderColor: isDifferentFromToday ? AppColors.warning : AppColors.border,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                isDifferentFromToday
+                    ? LucideIcons.calendarClock
+                    : LucideIcons.calendarDays,
+                size: 20,
+                color: isDifferentFromToday
+                    ? AppColors.warning
+                    : AppColors.primary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'تاريخ العمل للعمليات',
+                      style: AppTypography.titleSmall,
+                    ),
+                    Text(
+                      IsoDate.formatDate(workingDate),
+                      style: AppTypography.numericBody.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isDifferentFromToday
+                            ? AppColors.warning
+                            : AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isDifferentFromToday)
+                TextButton(
+                  key: const Key('central_date_reset_button'),
+                  onPressed: onResetToToday,
+                  child: const Text('العودة لليوم'),
+                ),
+              SecondaryButton(
+                key: const Key('central_date_pick_button'),
+                label: 'تغيير التاريخ',
+                icon: LucideIcons.calendar,
+                onPressed: onPickDate,
+              ),
+            ],
+          ),
+          if (isDifferentFromToday) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'تنبيه: التاريخ المحدد يختلف عن تاريخ اليوم الفعلي، وسيُعتمد كتاريخ افتراضي للعمليات الجديدة خلال هذه الجلسة.',
+              style: AppTypography.bodySmall.copyWith(
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
