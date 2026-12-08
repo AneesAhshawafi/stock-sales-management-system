@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/core/domain/scaled_quantity.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
@@ -14,6 +15,7 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import 'package:stock_sales_management_system/features/reports/data/services/pdf_report_generator.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_financial_report.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_inventory_report.dart';
+import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_balance.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/report_type.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/pdf_export_gateway.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/reports_repository.dart';
@@ -30,23 +32,42 @@ class _FakeReportsRepository implements ReportsRepository {
   final DailyFinancialReport financialReport;
   final DailyInventoryReport inventoryReport;
   String? lastFinancialDate;
+  String? lastFinancialToDate;
   String? lastInventoryDate;
+  String? lastInventoryToDate;
+  int? lastWarehouseId;
+  int? lastStatsWarehouseId;
+  Set<int> lastProductIds = const <int>{};
 
   @override
   Future<DailyFinancialReport> getDailyFinancialReport(
     String localDate, {
+    String? toLocalDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
+    int? statsWarehouseId,
     TransactionContext? tx,
   }) async {
     lastFinancialDate = localDate;
+    lastFinancialToDate = toLocalDate;
+    lastWarehouseId = warehouseId;
+    lastProductIds = productIds;
+    lastStatsWarehouseId = statsWarehouseId;
     return financialReport;
   }
 
   @override
   Future<DailyInventoryReport> getDailyInventoryReport(
     String localDate, {
+    String? toLocalDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
     TransactionContext? tx,
   }) async {
     lastInventoryDate = localDate;
+    lastInventoryToDate = toLocalDate;
+    lastWarehouseId = warehouseId;
+    lastProductIds = productIds;
     return inventoryReport;
   }
 }
@@ -244,4 +265,91 @@ void main() {
       expect(gateway.sharedBytes, bytes);
     },
   );
+
+  test(
+    'Report use cases reject inverted date ranges and forward filters cleanly',
+    () async {
+      final repo = _FakeReportsRepository(
+        financialReport: sampleFinancialReport,
+        inventoryReport: sampleInventoryReport,
+      );
+      final getFinancial = GetDailyFinancialReportUseCase(repo);
+      final getInventory = GetDailyInventoryReportUseCase(repo);
+
+      await expectLater(
+        () =>
+            getFinancial(DateTime(2026, 12, 10), toDate: DateTime(2026, 12, 4)),
+        throwsA(isA<ValidationFailure>()),
+      );
+      await expectLater(
+        () =>
+            getInventory(DateTime(2026, 12, 10), toDate: DateTime(2026, 12, 4)),
+        throwsA(isA<ValidationFailure>()),
+      );
+
+      await getFinancial(
+        DateTime(2026, 12, 1),
+        toDate: DateTime(2026, 12, 5),
+        productIds: const <int>{1, 2},
+        statsWarehouseId: 3,
+      );
+      expect(repo.lastFinancialDate, '2026-12-01');
+      expect(repo.lastFinancialToDate, '2026-12-05');
+      expect(repo.lastProductIds, const <int>{1, 2});
+      expect(repo.lastStatsWarehouseId, 3);
+    },
+  );
+
+  test('PdfReportGenerator renders date range, ending stock balances, multiple attachments, and skips corrupt bytes safely', () async {
+    final validJpeg = _makeSyntheticJpeg();
+    final corruptBytes = Uint8List.fromList(<int>[1, 2, 3, 4, 5]);
+    final generator = PdfReportGenerator(
+      fontLoader: _loadFontFromDisk,
+      attachmentLoader: (path) async =>
+          path.contains('corrupt') ? corruptBytes : validJpeg,
+    );
+
+    final rangedReport = DailyFinancialReport(
+      date: '2026-12-01',
+      toDate: '2026-12-05',
+      currency: 'YER',
+      openingDayBalance: const Money(10000),
+      closingBalance: const Money(15000),
+      warehouseName: 'فرع عدن',
+      filteredProductIds: const <int>{1},
+      endingProductBalances: <ReportProductBalance>[
+        ReportProductBalance(
+          productId: 1,
+          productName: 'سكر',
+          unitName: 'كيس',
+          remainingBalance: ScaledQuantity.fromInt(4),
+          warehouseId: 2,
+          warehouseName: 'فرع عدن',
+        ),
+      ],
+      entries: <DailyFinancialEntry>[
+        DailyFinancialEntry(
+          id: 1,
+          occurredAt: DateTime(2026, 12, 4, 10, 0),
+          transactionType: CashTransactionType.sale,
+          direction: CashDirection.inDirection,
+          status: CashTransactionStatus.posted,
+          description: 'مبيعات INV-001',
+          amount: const Money(5000),
+          balanceBefore: const Money(10000),
+          balanceAfter: const Money(15000),
+          operatorName: 'أحمد',
+          attachmentRelativePaths: const <String>[
+            'documents/2026/12/valid_1.jpg',
+            'documents/2026/12/corrupt.jpg',
+            'documents/2026/12/valid_2.jpg',
+          ],
+        ),
+      ],
+    );
+
+    final bytes = await generator.generateFinancialReportPdf(rangedReport);
+    expect(bytes.length, greaterThan(1000));
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+  });
 }

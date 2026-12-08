@@ -9,14 +9,17 @@ import 'package:stock_sales_management_system/core/presentation/theme/app_spacin
 import 'package:stock_sales_management_system/core/presentation/theme/app_typography.dart';
 import 'package:stock_sales_management_system/core/presentation/widgets/widgets.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/widgets/multi_document_attachment_field.dart';
 
 import '../../domain/entities/sale_details.dart';
 import '../providers/sales_providers.dart';
+import '../sales_routes.dart';
 import '../widgets/sales_back_button.dart';
+import 'create_sale_screen.dart';
 
 /// Displays full invoice details (`/sales/:id`): invoice number, datetime,
-/// operator name, itemized lines, final total in `YER`, posted document preview,
-/// and «عكس الفاتورة» confirmation action.
+/// linked warehouse, operator name, itemized lines, final total in `ر.ي`,
+/// posted document gallery preview, «تعديل الفاتورة», and «عكس الفاتورة» actions.
 class SaleDetailsScreen extends ConsumerStatefulWidget {
   const SaleDetailsScreen({required this.saleId, super.key});
 
@@ -28,6 +31,22 @@ class SaleDetailsScreen extends ConsumerStatefulWidget {
 
 class _SaleDetailsScreenState extends ConsumerState<SaleDetailsScreen> {
   bool _isReversing = false;
+  bool _hasChanges = false;
+
+  Future<void> _openEdit(SaleDetails details) async {
+    final edited = await pushSalesScreen<bool>(
+      context,
+      routePath: SalesRoutes.saleEditLocation(details.sale.id),
+      fallbackBuilder: (_) => CreateSaleScreen(editSaleId: details.sale.id),
+    );
+    if (!mounted) return;
+    if (edited == true) {
+      setState(() {
+        _hasChanges = true;
+      });
+      invalidateSalesProviders(ref, saleId: widget.saleId);
+    }
+  }
 
   Future<void> _confirmAndReverse(SaleDetails details) async {
     final invoiceLabel = details.sale.invoiceNumber ?? '#${details.sale.id}';
@@ -52,14 +71,14 @@ class _SaleDetailsScreenState extends ConsumerState<SaleDetailsScreen> {
       await reverseSale(saleId: widget.saleId);
       if (!mounted) return;
       invalidateSalesProviders(ref, saleId: widget.saleId);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم عكس الفاتورة $invoiceLabel بنجاح.')),
+      AppSnackBarFeedback.showSuccess(
+        context,
+        'تم عكس الفاتورة $invoiceLabel بنجاح.',
       );
       popSalesScreen(context, true);
-    } on AppFailure catch (failure) {
+    } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(failure.message)));
+      AppSnackBarFeedback.showError(context, error);
     } finally {
       if (mounted) {
         setState(() {
@@ -73,161 +92,194 @@ class _SaleDetailsScreenState extends ConsumerState<SaleDetailsScreen> {
   Widget build(BuildContext context) {
     final detailsAsync = ref.watch(saleDetailsProvider(widget.saleId));
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: const SalesBackButton(),
-        title: const Text('تفاصيل الفاتورة'),
-      ),
-      body: detailsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => EmptyStateView(
-          icon: LucideIcons.alertTriangle,
-          title: 'تعذر تحميل الفاتورة',
-          description: error is AppFailure ? error.message : '$error',
-          actionLabel: 'إعادة المحاولة',
-          onAction: () => ref.invalidate(saleDetailsProvider(widget.saleId)),
+    return AsyncOperationOverlay(
+      isBusy: _isReversing,
+      busyLabel: 'جاري عكس الفاتورة...',
+      child: Scaffold(
+        appBar: AppBar(
+          leading: PopScope<bool>(
+            canPop: !_hasChanges,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && _hasChanges) {
+                popSalesScreen(context, true);
+              }
+            },
+            child: const SalesBackButton(),
+          ),
+          title: const Text('تفاصيل الفاتورة'),
         ),
-        data: (details) {
-          final sale = details.sale;
-          final invoiceLabel = sale.invoiceNumber ?? '#${sale.id}';
-          final dateTimeLabel =
-              '${IsoDate.formatDate(sale.occurredAt)} • ${IsoDate.formatTimeHm(sale.occurredAt)}';
+        body: detailsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => EmptyStateView(
+            icon: LucideIcons.alertTriangle,
+            title: 'تعذر تحميل الفاتورة',
+            description: error is AppFailure ? error.message : '$error',
+            actionLabel: 'إعادة المحاولة',
+            onAction: () => ref.invalidate(saleDetailsProvider(widget.saleId)),
+          ),
+          data: (details) {
+            final sale = details.sale;
+            final invoiceLabel = sale.invoiceNumber ?? '#${sale.id}';
+            final dateTimeLabel =
+                '${IsoDate.formatDate(sale.occurredAt)} • ${IsoDate.formatTimeHm(sale.occurredAt)}';
+            final attachments = details.effectiveAttachments;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              invoiceLabel,
-                              style: AppTypography.titleLarge.copyWith(
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (sale.isReversed)
-                            const SemanticBadge(
-                              label: 'معكوسة',
-                              icon: LucideIcons.rotateCcw,
-                              tone: SemanticTone.danger,
-                            )
-                          else
-                            const SemanticBadge.approved(),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      _MetadataRow(
-                        icon: LucideIcons.calendar,
-                        label: 'التاريخ والوقت',
-                        value: dateTimeLabel,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      _MetadataRow(
-                        icon: LucideIcons.user,
-                        label: 'المستخدم',
-                        value: details.createdByDisplayName,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                Text(
-                  'بنود الفاتورة',
-                  style: AppTypography.titleMedium.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                for (final line in details.lines) ...[
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Expanded(
                               child: Text(
-                                line.productName ?? 'منتج #${line.productId}',
-                                style: AppTypography.titleMedium.copyWith(
+                                invoiceLabel,
+                                style: AppTypography.titleLarge.copyWith(
                                   color: AppColors.textPrimary,
                                 ),
                               ),
                             ),
-                            Text(
-                              line.lineTotal.format(),
-                              style: AppTypography.titleMedium.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                            if (sale.isReversed)
+                              const SemanticBadge(
+                                label: 'معكوسة',
+                                icon: LucideIcons.rotateCcw,
+                                tone: SemanticTone.danger,
+                              )
+                            else
+                              const SemanticBadge.approved(),
                           ],
                         ),
-                        const SizedBox(height: AppSpacing.xs),
+                        const SizedBox(height: AppSpacing.md),
+                        _MetadataRow(
+                          icon: LucideIcons.calendar,
+                          label: 'التاريخ والوقت',
+                          value: dateTimeLabel,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        _MetadataRow(
+                          icon: LucideIcons.warehouse,
+                          label: 'المخزن',
+                          value: details.warehouseName,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        _MetadataRow(
+                          icon: LucideIcons.user,
+                          label: 'المستخدم',
+                          value: details.createdByDisplayName,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    'بنود الفاتورة',
+                    style: AppTypography.titleMedium.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final line in details.lines) ...[
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  line.productName ?? 'منتج #${line.productId}',
+                                  style: AppTypography.titleMedium.copyWith(
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                line.lineTotal.format(),
+                                style: AppTypography.titleMedium.copyWith(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            '${line.quantity.toDisplayString()} ${line.unitName ?? ''} × ${line.unitPrice.format()}',
+                            style: AppTypography.bodySmall.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  AppCard(
+                    backgroundColor: AppColors.primarySurface,
+                    borderColor: AppColors.primary.withValues(alpha: 0.25),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
                         Text(
-                          '${line.quantity.toDisplayString()} ${line.unitName ?? ''} × ${line.unitPrice.format()}',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          'الإجمالي النهائي',
+                          style: AppTypography.titleMedium.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          sale.total.format(),
+                          style: AppTypography.headlineSmall.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                ],
-                const SizedBox(height: AppSpacing.md),
-                AppCard(
-                  backgroundColor: AppColors.primarySurface,
-                  borderColor: AppColors.primary.withValues(alpha: 0.25),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'الإجمالي النهائي',
-                        style: AppTypography.titleMedium.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        sale.total.format(),
-                        style: AppTypography.headlineSmall.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (details.attachment != null) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  DocumentAttachmentField.posted(
-                    attachment: details.attachment!,
-                  ),
-                ],
-                if (sale.isPosted) ...[
+                  if (attachments.length == 1) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    DocumentAttachmentField.posted(
+                      attachment: attachments.single,
+                    ),
+                  ] else if (attachments.length > 1) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    MultiDocumentAttachmentField.posted(
+                      attachments: attachments,
+                    ),
+                  ],
+                  if (sale.canBeEdited) ...[
+                    const SizedBox(height: AppSpacing.xl),
+                    SecondaryButton(
+                      label: 'تعديل الفاتورة',
+                      icon: LucideIcons.pencil,
+                      isFullWidth: true,
+                      onPressed: _isReversing ? null : () => _openEdit(details),
+                    ),
+                  ],
+                  if (sale.isPosted) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    DangerButton(
+                      label: 'عكس الفاتورة',
+                      icon: LucideIcons.rotateCcw,
+                      isFullWidth: true,
+                      isLoading: _isReversing,
+                      onPressed: _isReversing
+                          ? null
+                          : () => _confirmAndReverse(details),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.xl),
-                  DangerButton(
-                    label: 'عكس الفاتورة',
-                    icon: LucideIcons.rotateCcw,
-                    isFullWidth: true,
-                    isLoading: _isReversing,
-                    onPressed: _isReversing
-                        ? null
-                        : () => _confirmAndReverse(details),
-                  ),
                 ],
-                const SizedBox(height: AppSpacing.xl),
-              ],
-            ),
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
     );
   }

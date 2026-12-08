@@ -11,6 +11,8 @@ abstract final class AppErrorMessages {
   static const String duplicateProduct = 'يوجد منتج آخر بنفس الاسم.';
   static const String unitRequired = 'اختر وحدة القياس.';
   static const String duplicateUnit = 'وحدة القياس موجودة مسبقاً.';
+  static const String emptyWarehouseName = 'أدخل اسم المخزن.';
+  static const String duplicateWarehouse = 'يوجد مخزن آخر بنفس الاسم.';
   static const String quantityMustBePositive = 'أدخل كمية أكبر من صفر.';
   static const String quantityMustBeNonNegative =
       'أدخل كمية صحيحة أكبر من أو تساوي صفر.';
@@ -108,6 +110,25 @@ final class DuplicateUnitFailure extends AppFailure {
   final String? unitName;
 }
 
+/// Warehouse name is blank or missing (`أدخل اسم المخزن.`).
+final class EmptyWarehouseNameFailure extends AppFailure {
+  const EmptyWarehouseNameFailure({
+    super.message = AppErrorMessages.emptyWarehouseName,
+    super.cause,
+  }) : super(code: 'empty_warehouse_name');
+}
+
+/// Warehouse with the same normalized name already exists.
+final class DuplicateWarehouseFailure extends AppFailure {
+  const DuplicateWarehouseFailure({
+    this.warehouseName,
+    super.message = AppErrorMessages.duplicateWarehouse,
+    super.cause,
+  }) : super(code: 'duplicate_warehouse');
+
+  final String? warehouseName;
+}
+
 /// Quantity validation failed (default: `أدخل كمية أكبر من صفر.`).
 final class InvalidQuantityFailure extends AppFailure {
   const InvalidQuantityFailure({
@@ -173,12 +194,14 @@ final class InsufficientCashFailure extends AppFailure {
   const InsufficientCashFailure({
     this.availableBalance,
     this.requestedAmount,
+    this.occurredAt,
     super.message = AppErrorMessages.insufficientCash,
     super.cause,
   }) : super(code: 'insufficient_cash');
 
   final Money? availableBalance;
   final Money? requestedAmount;
+  final DateTime? occurredAt;
 }
 
 /// Attempted to sell a product classified as consumable

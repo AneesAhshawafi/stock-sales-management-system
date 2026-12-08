@@ -4,14 +4,19 @@ import '../../features/cashbox/data/datasources/cashbox_dao.dart';
 import '../../features/cashbox/data/repositories/cashbox_repository_impl.dart';
 import '../../features/cashbox/domain/repositories/cashbox_repository.dart';
 import '../../features/cashbox/domain/usecases/get_cash_ledger_usecase.dart';
+import '../../features/cashbox/domain/usecases/get_cash_transaction_details_usecase.dart';
 import '../../features/cashbox/domain/usecases/get_current_cash_balance_usecase.dart';
 import '../../features/cashbox/domain/usecases/has_cash_opening_balance_usecase.dart';
+import '../../features/cashbox/domain/usecases/post_bank_deposit_batch_usecase.dart';
 import '../../features/cashbox/domain/usecases/post_bank_deposit_usecase.dart';
+import '../../features/cashbox/domain/usecases/post_cash_expense_batch_usecase.dart';
 import '../../features/cashbox/domain/usecases/post_cash_expense_usecase.dart';
 import '../../features/cashbox/domain/usecases/post_cash_opening_balance_usecase.dart';
 import '../../features/cashbox/domain/usecases/record_sale_cash_entry_usecase.dart';
 import '../../features/cashbox/domain/usecases/reverse_cash_transaction_usecase.dart';
 import '../../features/cashbox/domain/usecases/reverse_sale_cash_entry_usecase.dart';
+import '../../features/cashbox/domain/usecases/update_cash_transaction_usecase.dart';
+import '../../features/cashbox/domain/usecases/update_sale_cash_entry_usecase.dart';
 import 'core_providers.dart';
 import 'documents_providers.dart';
 
@@ -116,4 +121,42 @@ final reverseSaleCashEntryUseCaseProvider =
       final repository = await ref.watch(cashboxRepositoryProvider.future);
       final clock = ref.watch(clockProvider);
       return ReverseSaleCashEntryUseCase(repository, clock);
+    }, retry: _noRetry);
+
+/// Provides [PostCashExpenseBatchUseCase].
+final postCashExpenseBatchUseCaseProvider =
+    FutureProvider<PostCashExpenseBatchUseCase>((ref) async {
+      final repository = await ref.watch(cashboxRepositoryProvider.future);
+      final clock = ref.watch(clockProvider);
+      return PostCashExpenseBatchUseCase(repository, clock);
+    }, retry: _noRetry);
+
+/// Provides [PostBankDepositBatchUseCase].
+final postBankDepositBatchUseCaseProvider =
+    FutureProvider<PostBankDepositBatchUseCase>((ref) async {
+      final repository = await ref.watch(cashboxRepositoryProvider.future);
+      final clock = ref.watch(clockProvider);
+      return PostBankDepositBatchUseCase(repository, clock);
+    }, retry: _noRetry);
+
+/// Provides [GetCashTransactionDetailsUseCase].
+final getCashTransactionDetailsUseCaseProvider =
+    FutureProvider<GetCashTransactionDetailsUseCase>((ref) async {
+      final repository = await ref.watch(cashboxRepositoryProvider.future);
+      return GetCashTransactionDetailsUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [UpdateCashTransactionUseCase].
+final updateCashTransactionUseCaseProvider =
+    FutureProvider<UpdateCashTransactionUseCase>((ref) async {
+      final repository = await ref.watch(cashboxRepositoryProvider.future);
+      return UpdateCashTransactionUseCase(repository);
+    }, retry: _noRetry);
+
+/// Provides [UpdateSaleCashEntryUseCase] for atomic invoice edits.
+final updateSaleCashEntryUseCaseProvider =
+    FutureProvider<UpdateSaleCashEntryUseCase>((ref) async {
+      final repository = await ref.watch(cashboxRepositoryProvider.future);
+      final clock = ref.watch(clockProvider);
+      return UpdateSaleCashEntryUseCase(repository, clock);
     }, retry: _noRetry);

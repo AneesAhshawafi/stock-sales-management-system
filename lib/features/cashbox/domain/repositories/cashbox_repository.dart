@@ -3,6 +3,7 @@ import 'package:stock_sales_management_system/core/domain/transaction_runner.dar
 import 'package:stock_sales_management_system/features/documents/domain/entities/pending_document_draft.dart';
 
 import '../entities/cash_ledger_entry.dart';
+import '../entities/cash_outflow_batch_item_input.dart';
 import '../entities/cash_transaction_type.dart';
 
 /// Pure-Dart repository contract for cashbox balances, postings, atomic
@@ -42,6 +43,17 @@ abstract interface class CashboxRepository {
     required DateTime occurredAt,
     required String description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  });
+
+  /// Posts multiple independent cashbox expenses atomically inside a single
+  /// transaction.
+  Future<List<CashLedgerEntry>> postExpenseBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
     TransactionContext? tx,
@@ -51,14 +63,45 @@ abstract interface class CashboxRepository {
   ///
   /// Enforces the single-opening zero-adoption rule (`adoptZeroOpeningIfMissing`),
   /// non-negative cashbox balance (`InsufficientCashFailure`), and optionally
-  /// commits [documentDraft] inside the same SQLite transaction.
+  /// commits [documentDraft] or [documentDrafts] inside the same transaction.
   Future<CashLedgerEntry> postBankDeposit({
     required Money amount,
     required DateTime occurredAt,
     String? description,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     required bool adoptZeroOpeningIfMissing,
     int? createdByUserId,
+    TransactionContext? tx,
+  });
+
+  /// Posts multiple independent bank deposits atomically inside a single
+  /// transaction.
+  Future<List<CashLedgerEntry>> postBankDepositBatch({
+    required List<CashOutflowBatchItemInput> items,
+    required DateTime occurredAt,
+    required bool adoptZeroOpeningIfMissing,
+    int? createdByUserId,
+    TransactionContext? tx,
+  });
+
+  /// Returns complete details (running balance, operator, all attachments) for
+  /// [transactionId], or `null` when not found.
+  Future<CashLedgerEntry?> getCashTransactionDetails(
+    int transactionId, {
+    TransactionContext? tx,
+  });
+
+  /// Atomically edits a posted non-sale, non-correction cash transaction
+  /// ([transactionId]) in place while re-verifying the entire chronological
+  /// timeline remains non-negative.
+  Future<CashLedgerEntry> updateCashTransaction({
+    required int transactionId,
+    required Money amount,
+    required DateTime occurredAt,
+    String? description,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
     TransactionContext? tx,
   });
 
@@ -71,6 +114,17 @@ abstract interface class CashboxRepository {
     required String description,
     required int createdByUserId,
     required bool adoptZeroOpeningIfMissing,
+    required TransactionContext tx,
+  });
+
+  /// Atomically updates the posted cashbox `'sale'` entry linked to [saleId]
+  /// inside the caller's [tx] while verifying the entire chronological
+  /// timeline remains non-negative.
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
     required TransactionContext tx,
   });
 

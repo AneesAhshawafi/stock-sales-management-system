@@ -181,6 +181,28 @@ class LocalDocumentStorage implements DocumentStorageContract {
   }
 
   @override
+  Future<void> deleteCommittedDocument(String relativePath) async {
+    final trimmed = relativePath.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    final String absPath;
+    try {
+      absPath = _appPaths.resolveRelativeDocumentPath(trimmed);
+    } on ArgumentError catch (error) {
+      throw DocumentStorageFailure(cause: error);
+    }
+    final file = File(absPath);
+    if (file.existsSync()) {
+      try {
+        await file.delete();
+      } catch (error) {
+        throw DocumentStorageFailure(cause: error);
+      }
+    }
+  }
+
+  @override
   Future<Uint8List?> readDocumentBytes(String pathOrRelativePath) async {
     final file = _resolveReadableFile(pathOrRelativePath);
     if (file == null || !file.existsSync()) {

@@ -18,6 +18,7 @@ import '../widgets/cashbox_back_button.dart';
 import 'bank_deposit_screen.dart';
 import 'cash_expense_screen.dart';
 import 'cash_opening_screen.dart';
+import 'cash_transaction_details_screen.dart';
 
 /// Primary Cashbox tab (`/cashbox`): current balance hero card (`#2563EB`),
 /// action buttons (`مصروف جديد`, `إيداع بنكي`, and `رصيد افتتاحي` when unset),
@@ -76,23 +77,13 @@ class _CashboxScreenState extends ConsumerState<CashboxScreen> {
     try {
       await ref.read(cashLedgerProvider.notifier).reverseEntry(entry);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          const SnackBar(content: Text('تم عكس العملية وتسجيل حركة التصحيح.')),
-        );
-    } on AppFailure catch (failure) {
+      AppSnackBarFeedback.showSuccess(
+        context,
+        'تم عكس العملية وتسجيل حركة التصحيح.',
+      );
+    } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text(failure.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          const SnackBar(content: Text(AppErrorMessages.transactionAborted)),
-        );
+      AppSnackBarFeedback.showError(context, error);
     } finally {
       if (mounted) {
         setState(() => _reversingIds.remove(entry.id));
@@ -322,6 +313,12 @@ class _CashboxScreenState extends ConsumerState<CashboxScreen> {
                         key: ValueKey<int>(entry.id),
                         entry: entry,
                         isReversing: _reversingIds.contains(entry.id),
+                        onTap: () => _openActionScreen(
+                          CashboxRoutes.transactionDetailsLocation(entry.id),
+                          (_) => CashTransactionDetailsScreen(
+                            transactionId: entry.id,
+                          ),
+                        ),
                         onReverse: () => _confirmAndReverse(entry),
                       );
                     },

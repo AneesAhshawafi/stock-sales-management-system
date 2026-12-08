@@ -134,12 +134,24 @@ final cashLedgerProvider =
       retry: _noRetry,
     );
 
+/// Provides full chronological details and multi-attachments for a single cash
+/// transaction by `transactionId`.
+final cashTransactionDetailsProvider =
+    FutureProvider.family<CashLedgerEntry?, int>((ref, transactionId) async {
+      ref.watch(cashboxVersionProvider);
+      final getDetails = await ref.watch(
+        getCashTransactionDetailsUseCaseProvider.future,
+      );
+      return getDetails(transactionId);
+    }, retry: _noRetry);
+
 /// Invalidates all cashbox read providers after any cashbox write or reversal.
 void invalidateCashboxReadState(Ref ref) {
   ref.read(cashboxVersionProvider.notifier).bump();
   ref.invalidate(cashBalanceProvider);
   ref.invalidate(hasCashOpeningBalanceProvider);
   ref.invalidate(cashLedgerProvider);
+  ref.invalidate(cashTransactionDetailsProvider);
 }
 
 /// Invalidates all cashbox read providers from a UI [WidgetRef].
@@ -148,4 +160,5 @@ void invalidateCashboxProviders(WidgetRef ref) {
   ref.invalidate(cashBalanceProvider);
   ref.invalidate(hasCashOpeningBalanceProvider);
   ref.invalidate(cashLedgerProvider);
+  ref.invalidate(cashTransactionDetailsProvider);
 }

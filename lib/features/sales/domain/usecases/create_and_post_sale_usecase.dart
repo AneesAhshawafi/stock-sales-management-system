@@ -12,9 +12,9 @@ import '../entities/sale.dart';
 import '../entities/sale_line_input.dart';
 import '../repositories/sales_repository.dart';
 
-/// Atomically creates and posts a sales invoice, deducts stock, records the
-/// corresponding cashbox inflow, and commits an optional document attachment
-/// inside a single SQLite transaction.
+/// Atomically creates and posts a sales invoice, deducts stock from the
+/// linked warehouse, records the corresponding cashbox inflow, and commits
+/// optional document attachments inside a single SQLite transaction.
 class CreateAndPostSaleUseCase {
   const CreateAndPostSaleUseCase({
     required this.salesRepository,
@@ -35,14 +35,22 @@ class CreateAndPostSaleUseCase {
   Future<Sale> call({
     required List<SaleLineInput> lines,
     DateTime? occurredAt,
+    int? warehouseId,
     int? createdByUserId,
     PendingDocumentDraft? documentDraft,
+    List<PendingDocumentDraft> documentDrafts = const <PendingDocumentDraft>[],
     bool adoptZeroOpeningIfMissing = false,
   }) async {
     if (createdByUserId != null && createdByUserId <= 0) {
       throw const ValidationFailure(
         message: 'معرّف المستخدم غير صالح.',
         code: 'invalid_user_id',
+      );
+    }
+    if (warehouseId != null && warehouseId <= 0) {
+      throw const ValidationFailure(
+        message: 'اختر المخزن.',
+        code: 'warehouse_required',
       );
     }
     if (lines.isEmpty) {
@@ -63,15 +71,22 @@ class CreateAndPostSaleUseCase {
       }
     }
 
+    final mergedDrafts = _mergeDrafts(
+      single: documentDraft,
+      multiple: documentDrafts,
+    );
     final effectiveOccurredAt = occurredAt ?? clock.now();
 
     return transactionRunner.runInTransaction((tx) async {
       final userId =
           createdByUserId ?? await salesRepository.resolveActiveUserId(tx: tx);
+      final effectiveWarehouseId =
+          warehouseId ?? await salesRepository.resolveSalesWarehouseId(tx: tx);
 
       final sale = await salesRepository.insertPostedSale(
         occurredAt: effectiveOccurredAt,
         createdByUserId: userId,
+        warehouseId: effectiveWarehouseId,
         lines: lines,
         tx: tx,
       );
@@ -91,6 +106,7 @@ class CreateAndPostSaleUseCase {
         saleId: sale.id,
         lines: deductionLines,
         occurredAt: effectiveOccurredAt,
+        warehouseId: sale.warehouseId,
         description: 'فاتورة بيع $invoiceLabel',
         createdByUserId: userId,
         tx: tx,
@@ -106,16 +122,39 @@ class CreateAndPostSaleUseCase {
         tx: tx,
       );
 
-      if (documentDraft != null) {
-        await commitPendingDocumentUseCase(
-          sourceType: DocumentSourceType.sale,
-          sourceId: sale.id,
-          draft: documentDraft,
-          tx: tx,
-        );
+      final committedPaths = <String>[];
+      try {
+        for (final draft in mergedDrafts) {
+          final committed = await commitPendingDocumentUseCase(
+            sourceType: DocumentSourceType.sale,
+            sourceId: sale.id,
+            draft: draft,
+            tx: tx,
+          );
+          committedPaths.add(committed.relativePath);
+        }
+      } catch (_) {
+        if (committedPaths.isNotEmpty) {
+          try {
+            await salesRepository.cleanupDocumentFiles(committedPaths);
+          } catch (_) {
+            // Preserve the original failure.
+          }
+        }
+        rethrow;
       }
 
       return sale;
     });
+  }
+
+  List<PendingDocumentDraft> _mergeDrafts({
+    PendingDocumentDraft? single,
+    required List<PendingDocumentDraft> multiple,
+  }) {
+    if (single == null) return multiple;
+    if (multiple.isEmpty) return <PendingDocumentDraft>[single];
+    if (multiple.contains(single)) return multiple;
+    return <PendingDocumentDraft>[single, ...multiple];
   }
 }

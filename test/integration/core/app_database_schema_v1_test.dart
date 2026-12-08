@@ -16,6 +16,7 @@ void main() {
     final appDb = AppDatabase(
       databaseFactory: databaseFactoryFfi,
       databasePath: inMemoryDatabasePath,
+      version: DatabaseSchemaV1.version,
     );
     await appDb.open();
     return appDb;
@@ -66,10 +67,10 @@ void main() {
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
         );
         final tableNames = tables.map((row) => row['name']! as String).toSet();
-        expect(tableNames, equals(DbTables.all.toSet()));
+        expect(tableNames, equals(DbTables.v1Tables.toSet()));
 
         // Verify zero REAL/FLOAT/NUMERIC columns anywhere across all 10 tables.
-        for (final table in DbTables.all) {
+        for (final table in DbTables.v1Tables) {
           final columns = await db.rawQuery('PRAGMA table_info($table);');
           expect(columns, isNotEmpty, reason: '$table should have columns');
           for (final col in columns) {
@@ -724,6 +725,7 @@ void main() {
         final v1Db = AppDatabase(
           databaseFactory: databaseFactoryFfi,
           databasePath: dbPath,
+          version: DatabaseSchemaV1.version,
         );
         final rawV1 = await v1Db.open();
         final journalModes = await rawV1.rawQuery('PRAGMA journal_mode;');
@@ -768,6 +770,7 @@ void main() {
         final checkV1Db = AppDatabase(
           databaseFactory: databaseFactoryFfi,
           databasePath: dbPath,
+          version: DatabaseSchemaV1.version,
         );
         final reopenedV1 = await checkV1Db.open();
         expect(

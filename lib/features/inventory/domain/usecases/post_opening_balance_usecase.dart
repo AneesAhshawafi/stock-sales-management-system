@@ -21,6 +21,7 @@ class PostOpeningBalanceUseCase {
     required int productId,
     required ScaledQuantity quantity,
     DateTime? occurredAt,
+    int warehouseId = 1,
     String? description,
     int? createdByUserId,
     TransactionContext? tx,
@@ -29,6 +30,12 @@ class PostOpeningBalanceUseCase {
       throw const ValidationFailure(
         message: 'اختر المنتج.',
         code: 'product_required',
+      );
+    }
+    if (warehouseId <= 0) {
+      throw const ValidationFailure(
+        message: 'اختر المخزن.',
+        code: 'warehouse_required',
       );
     }
     if (quantity.isNegative) {
@@ -46,6 +53,7 @@ class PostOpeningBalanceUseCase {
       productId: productId,
       quantity: quantity,
       occurredAt: occurredAt ?? _clock.now(),
+      warehouseId: warehouseId,
       description: _normalizeOptionalText(description),
       createdByUserId: resolvedUserId,
       tx: tx,

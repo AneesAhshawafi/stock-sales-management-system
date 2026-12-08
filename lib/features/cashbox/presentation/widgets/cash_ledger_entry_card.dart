@@ -6,6 +6,7 @@ import 'package:stock_sales_management_system/core/presentation/theme/app_spacin
 import 'package:stock_sales_management_system/core/presentation/theme/app_typography.dart';
 import 'package:stock_sales_management_system/core/presentation/widgets/widgets.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/widgets/multi_document_attachment_field.dart';
 
 import '../../domain/entities/cash_direction.dart';
 import '../../domain/entities/cash_ledger_entry.dart';
@@ -20,11 +21,13 @@ class CashLedgerEntryCard extends StatelessWidget {
     required this.entry,
     super.key,
     this.isReversing = false,
+    this.onTap,
     this.onReverse,
   });
 
   final CashLedgerEntry entry;
   final bool isReversing;
+  final VoidCallback? onTap;
   final VoidCallback? onReverse;
 
   @override
@@ -41,7 +44,10 @@ class CashLedgerEntryCard extends StatelessWidget {
         ? entry.description!.trim()
         : entry.transactionType.arabicLabel;
 
+    final attachments = entry.effectiveAttachments;
+
     return AppCard(
+      onTap: onTap,
       backgroundColor: isReversed ? AppColors.neutralSurface : AppColors.card,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,9 +137,12 @@ class CashLedgerEntryCard extends StatelessWidget {
               ],
             ),
           ),
-          if (entry.attachment != null) ...[
+          if (attachments.length == 1) ...[
             const SizedBox(height: AppSpacing.md),
-            DocumentAttachmentField.posted(attachment: entry.attachment!),
+            DocumentAttachmentField.posted(attachment: attachments.first),
+          ] else if (attachments.length > 1) ...[
+            const SizedBox(height: AppSpacing.md),
+            MultiDocumentAttachmentField.posted(attachments: attachments),
           ],
           if (entry.canReverseFromCashbox && onReverse != null) ...[
             const SizedBox(height: AppSpacing.md),

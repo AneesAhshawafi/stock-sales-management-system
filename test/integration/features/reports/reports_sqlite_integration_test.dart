@@ -350,4 +350,247 @@ void main() {
     expect(fatimaSale.description, 'مبيعات (فاطمة)');
     expect(fatimaSale.quantity, ScaledQuantity.fromInt(4));
   });
+
+  test('supports date range, product filtering, warehouse transfer direction, multi-attachments, and time-accurate ending stock stats', () async {
+    final container = createContainer();
+    addTearDown(container.dispose);
+
+    final appDb = await container.read(appDatabaseProvider.future);
+    final db = await appDb.database;
+
+    final unitId = await db.insert(DbTables.units, <String, Object?>{
+      'name': 'كيس',
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+    });
+    final sugarId = await db.insert(DbTables.products, <String, Object?>{
+      'name': 'سكر',
+      'product_type': 'saleable',
+      'unit_id': unitId,
+      'selling_price_minor': 3000,
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+      'updated_at': '2026-12-01T08:00:00.000',
+    });
+    final teaId = await db.insert(DbTables.products, <String, Object?>{
+      'name': 'شاي',
+      'product_type': 'saleable',
+      'unit_id': unitId,
+      'selling_price_minor': 2000,
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+      'updated_at': '2026-12-01T08:00:00.000',
+    });
+
+    final branchId = await db.insert(DbTables.warehouses, <String, Object?>{
+      'name': 'فرع عدن',
+      'is_default': 0,
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+      'updated_at': '2026-12-01T08:00:00.000',
+    });
+
+    // Opening stock in Warehouse 1 (Dec 2): 20 sugar, 10 tea.
+    final mOpen = await db.insert(DbTables.stockMovements, <String, Object?>{
+      'movement_type': 'opening',
+      'direction': 'in',
+      'warehouse_id': 1,
+      'occurred_at': '2026-12-02T08:00:00.000',
+      'created_by': 1,
+      'status': 'posted',
+      'created_at': '2026-12-02T08:00:00.000',
+    });
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': mOpen,
+      'product_id': sugarId,
+      'quantity': 20000,
+    });
+
+    // Transfer from Warehouse 1 -> Branch (Dec 4): 8 sugar.
+    final mTransfer = await db.insert(
+      DbTables.stockMovements,
+      <String, Object?>{
+        'movement_type': 'transfer',
+        'direction': 'out',
+        'warehouse_id': 1,
+        'target_warehouse_id': branchId,
+        'occurred_at': '2026-12-04T09:00:00.000',
+        'created_by': 1,
+        'status': 'posted',
+        'created_at': '2026-12-04T09:00:00.000',
+      },
+    );
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': mTransfer,
+      'product_id': sugarId,
+      'quantity': 8000,
+    });
+    await db.insert(DbTables.documents, <String, Object?>{
+      'stock_movement_id': mTransfer,
+      'document_type': 'receipt_slip',
+      'file_path': 'documents/2026/12/tr1.jpg',
+      'created_at': '2026-12-04T09:00:00.000',
+    });
+    await db.insert(DbTables.documents, <String, Object?>{
+      'stock_movement_id': mTransfer,
+      'document_type': 'receipt_slip',
+      'file_path': 'documents/2026/12/tr2.jpg',
+      'created_at': '2026-12-04T09:00:00.000',
+    });
+
+    // Future receipt on Branch AFTER Dec 5 (on Dec 8): +50 sugar (must NOT affect Dec 4-5 ending stats).
+    final mFuture = await db.insert(DbTables.stockMovements, <String, Object?>{
+      'movement_type': 'receipt',
+      'direction': 'in',
+      'warehouse_id': branchId,
+      'occurred_at': '2026-12-08T10:00:00.000',
+      'created_by': 1,
+      'status': 'posted',
+      'created_at': '2026-12-08T10:00:00.000',
+    });
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': mFuture,
+      'product_id': sugarId,
+      'quantity': 50000,
+    });
+
+    // Cashbox + Sales:
+    // Dec 2 opening cash: 1,000
+    await db.insert(DbTables.cashTransactions, <String, Object?>{
+      'transaction_type': 'opening',
+      'direction': 'in',
+      'occurred_at': '2026-12-02T08:00:00.000',
+      'amount_minor': 1000,
+      'created_by': 1,
+      'status': 'posted',
+      'created_at': '2026-12-02T08:00:00.000',
+    });
+
+    // Dec 4 sale from Branch: 2 sugar (6,000) + 1 tea (2,000) = 8,000
+    final s1 = await db.insert(DbTables.sales, <String, Object?>{
+      'invoice_number': 'INV-20261204-0001',
+      'warehouse_id': branchId,
+      'occurred_at': '2026-12-04T11:00:00.000',
+      'created_by': 1,
+      'status': 'posted',
+      'total_minor': 8000,
+      'created_at': '2026-12-04T11:00:00.000',
+    });
+    await db.insert(DbTables.saleLines, <String, Object?>{
+      'sale_id': s1,
+      'product_id': sugarId,
+      'quantity': 2000,
+      'unit_price_minor': 3000,
+      'line_total_minor': 6000,
+    });
+    await db.insert(DbTables.saleLines, <String, Object?>{
+      'sale_id': s1,
+      'product_id': teaId,
+      'quantity': 1000,
+      'unit_price_minor': 2000,
+      'line_total_minor': 2000,
+    });
+    await db.insert(DbTables.cashTransactions, <String, Object?>{
+      'transaction_type': 'sale',
+      'direction': 'in',
+      'occurred_at': '2026-12-04T11:00:00.000',
+      'amount_minor': 8000,
+      'description': 'مبيعات فاتورة INV-20261204-0001',
+      'sale_id': s1,
+      'created_by': 1,
+      'status': 'posted',
+      'created_at': '2026-12-04T11:00:00.000',
+    });
+    final ms1 = await db.insert(DbTables.stockMovements, <String, Object?>{
+      'movement_type': 'sale',
+      'direction': 'out',
+      'warehouse_id': branchId,
+      'occurred_at': '2026-12-04T11:00:00.000',
+      'sale_id': s1,
+      'created_by': 1,
+      'status': 'posted',
+      'created_at': '2026-12-04T11:00:00.000',
+    });
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': ms1,
+      'product_id': sugarId,
+      'quantity': 2000,
+    });
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': ms1,
+      'product_id': teaId,
+      'quantity': 1000,
+    });
+
+    // Dec 5 expense: 500
+    await db.insert(DbTables.cashTransactions, <String, Object?>{
+      'transaction_type': 'expense',
+      'direction': 'out',
+      'occurred_at': '2026-12-05T14:00:00.000',
+      'amount_minor': 500,
+      'description': 'نقل',
+      'created_by': 1,
+      'status': 'posted',
+      'created_at': '2026-12-05T14:00:00.000',
+    });
+
+    // 1) Financial report for Dec 4..5 with ending stats in Branch:
+    final getFinancial = await container.read(
+      getDailyFinancialReportUseCaseProvider.future,
+    );
+    final finRange = await getFinancial(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      statsWarehouseId: branchId,
+    );
+    expect(finRange.date, '2026-12-04');
+    expect(finRange.toDate, '2026-12-05');
+    expect(finRange.openingDayBalance, const Money(1000));
+    expect(finRange.closingBalance, const Money(8500));
+    expect(finRange.entries.length, 2);
+    expect(finRange.entries.first.description, 'سكر (2 كيس)، شاي (1 كيس)');
+
+    final sugarEndStats = finRange.endingProductBalances.firstWhere(
+      (b) => b.productId == sugarId,
+    );
+    // Transfer +8 minus Dec 4 sale -2 = 6 (ignores Dec 8 receipt +50).
+    expect(sugarEndStats.remainingBalance, ScaledQuantity.fromInt(6));
+
+    // 2) Financial report filtered to sugar only:
+    final finSugarOnly = await getFinancial(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      productIds: <int>{sugarId},
+      statsWarehouseId: branchId,
+    );
+    expect(finSugarOnly.entries.length, 1);
+    expect(finSugarOnly.entries.single.amount, const Money(6000));
+    expect(finSugarOnly.entries.single.description, 'سكر (2 كيس)');
+    expect(finSugarOnly.endingProductBalances.length, 1);
+    expect(finSugarOnly.endingProductBalances.single.productId, sugarId);
+
+    // 3) Inventory report scoped to Branch for sugar (Dec 4..5):
+    final getInventory = await container.read(
+      getDailyInventoryReportUseCaseProvider.future,
+    );
+    final invBranch = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+      productIds: <int>{sugarId},
+    );
+    expect(invBranch.warehouseName, 'فرع عدن');
+    expect(invBranch.entries.length, 2);
+
+    final transferEntry = invBranch.entries.firstWhere(
+      (e) => e.movementType == StockMovementType.transfer,
+    );
+    expect(transferEntry.direction, MovementDirection.inDirection);
+    expect(transferEntry.description, contains('مع المستخدم الرئيسي'));
+    expect(transferEntry.effectiveAttachmentPaths.length, 2);
+    expect(
+      invBranch.endingProductBalances.single.remainingBalance,
+      ScaledQuantity.fromInt(6),
+    );
+  });
 }

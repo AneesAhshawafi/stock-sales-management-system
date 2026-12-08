@@ -34,7 +34,13 @@ class CashboxDao {
       d.created_at AS doc_created_at
     FROM ${DbTables.cashTransactions} ct
     INNER JOIN ${DbTables.users} u ON u.id = ct.created_by
-    LEFT JOIN ${DbTables.documents} d ON d.cash_transaction_id = ct.id
+    LEFT JOIN ${DbTables.documents} d ON d.id = (
+      SELECT d2.id
+      FROM ${DbTables.documents} d2
+      WHERE d2.cash_transaction_id = ct.id
+      ORDER BY d2.id ASC
+      LIMIT 1
+    )
   ''';
 
   Future<int> getActiveUserId({TransactionContext? tx}) async {
@@ -242,6 +248,30 @@ class CashboxDao {
     return executor.update(
       DbTables.cashTransactions,
       const <String, Object?>{'status': 'reversed'},
+      where: 'id = ? AND status = ?',
+      whereArgs: <Object?>[id, 'posted'],
+    );
+  }
+
+  Future<int> updateTransaction({
+    required int id,
+    required String occurredAtIso,
+    required int amountMinor,
+    required String? description,
+    required int balanceBeforeMinor,
+    required int balanceAfterMinor,
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.update(
+      DbTables.cashTransactions,
+      <String, Object?>{
+        'occurred_at': occurredAtIso,
+        'amount_minor': amountMinor,
+        'description': description,
+        'balance_before_minor': balanceBeforeMinor,
+        'balance_after_minor': balanceAfterMinor,
+      },
       where: 'id = ? AND status = ?',
       whereArgs: <Object?>[id, 'posted'],
     );

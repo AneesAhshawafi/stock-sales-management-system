@@ -88,6 +88,11 @@ final settingsVersionProvider = NotifierProvider<DataVersionNotifier, int>(
   DataVersionNotifier.new,
 );
 
+/// Bumped whenever warehouses are created or renamed.
+final warehousesVersionProvider = NotifierProvider<DataVersionNotifier, int>(
+  DataVersionNotifier.new,
+);
+
 /// Bumps all domain data version tokens (e.g. after restoring a backup).
 void bumpAllDataVersions(Ref ref) {
   ref.read(catalogVersionProvider.notifier).bump();
@@ -95,4 +100,5 @@ void bumpAllDataVersions(Ref ref) {
   ref.read(cashboxVersionProvider.notifier).bump();
   ref.read(salesVersionProvider.notifier).bump();
   ref.read(settingsVersionProvider.notifier).bump();
+  ref.read(warehousesVersionProvider.notifier).bump();
 }

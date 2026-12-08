@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 
@@ -114,7 +115,7 @@ class BackupArchiveService {
 
       final manifest = BackupManifest(
         backupFormatVersion: BackupManifest.currentFormatVersion,
-        schemaVersion: DatabaseSchemaV1.version,
+        schemaVersion: DatabaseSchemaV2.version,
         appVersion: appVersion,
         createdAt: now,
         database: dbDigest,
@@ -286,7 +287,8 @@ class BackupArchiveService {
     }
 
     if (manifest.backupFormatVersion != BackupManifest.currentFormatVersion ||
-        manifest.schemaVersion > DatabaseSchemaV1.version) {
+        manifest.schemaVersion < DatabaseSchemaV1.version ||
+        manifest.schemaVersion > DatabaseSchemaV2.version) {
       throw const IncompatibleBackupVersionFailure();
     }
 
@@ -380,8 +382,11 @@ class BackupArchiveService {
         }
       }
 
+      final expectedTables = manifest.schemaVersion == DatabaseSchemaV1.version
+          ? DbTables.v1Tables
+          : DbTables.all;
       final tableRowCounts = <String, int>{};
-      for (final table in DbTables.all) {
+      for (final table in expectedTables) {
         final countRows = await stagedDb.rawQuery(
           'SELECT COUNT(*) AS cnt FROM $table',
         );

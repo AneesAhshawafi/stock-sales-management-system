@@ -26,6 +26,7 @@ import 'package:stock_sales_management_system/features/inventory/data/repositori
 import 'package:stock_sales_management_system/features/inventory/domain/entities/ledger_status.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/movement_direction.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/sale_stock_deduction_line.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_line_input.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
 
 class _TestRootDirectoryProvider implements AppRootDirectoryProvider {
@@ -622,6 +623,233 @@ void main() {
       expect(reversedSaleEntry.status, LedgerStatus.reversed);
       expect(reversedSaleEntry.reversedByMovementId, saleCorrection.id);
       expect(opening.id, isPositive);
+    });
+
+    test('supports multi-warehouse balances, multi-line transfer, multi-attachments, reversal checks, and atomic direct edit rollback', () async {
+      final container = createContainer();
+      addTearDown(() async {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+      });
+
+      final appDb = await container.read(appDatabaseProvider.future);
+      final paths = await container.read(appPathsProvider.future);
+      final seeded = await _seedProducts(appDb);
+      final createWarehouse = await container.read(
+        createWarehouseUseCaseProvider.future,
+      );
+      final branch = await createWarehouse('مخزن الفرع');
+
+      final postOpening = await container.read(
+        postOpeningBalanceUseCaseProvider.future,
+      );
+      final postReceipt = await container.read(
+        postReceiptUseCaseProvider.future,
+      );
+      final postIssue = await container.read(postIssueUseCaseProvider.future);
+      final postTransfer = await container.read(
+        postWarehouseTransferUseCaseProvider.future,
+      );
+      final updateMovement = await container.read(
+        updateStockMovementUseCaseProvider.future,
+      );
+      final getDetails = await container.read(
+        getStockMovementDetailsUseCaseProvider.future,
+      );
+      final getBalance = await container.read(
+        getProductBalanceUseCaseProvider.future,
+      );
+      final reverseMovement = await container.read(
+        reverseStockMovementUseCaseProvider.future,
+      );
+      final stageDoc = await container.read(
+        stageTemporaryDocumentUseCaseProvider.future,
+      );
+
+      // Opening for saleable (10) and consumable (4) in warehouse #1.
+      await postOpening(
+        productId: seeded.saleableId,
+        quantity: const ScaledQuantity(10000),
+        warehouseId: 1,
+      );
+      await postOpening(
+        productId: seeded.consumableId,
+        quantity: const ScaledQuantity(4000),
+        warehouseId: 1,
+      );
+
+      // Multi-product receipt (+5 saleable, +6 consumable) into warehouse #1 with 2 photos.
+      final draft1 = await stageDoc(
+        bytes: _makeTestJpegBytes(),
+        documentType: DocumentType.receiptSlip,
+        originalFileName: 'r1.jpg',
+      );
+      final draft2 = await stageDoc(
+        bytes: _makeTestJpegBytes(),
+        documentType: DocumentType.receiptSlip,
+        originalFileName: 'r2.jpg',
+      );
+      final receipt = await postReceipt(
+        warehouseId: 1,
+        lines: <StockMovementLineInput>[
+          StockMovementLineInput(
+            productId: seeded.saleableId,
+            quantity: const ScaledQuantity(5000),
+          ),
+          StockMovementLineInput(
+            productId: seeded.consumableId,
+            quantity: const ScaledQuantity(6000),
+          ),
+        ],
+        documentDrafts: <PendingDocumentDraft>[draft1, draft2],
+      );
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: 1),
+        const ScaledQuantity(15000),
+      );
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: branch.id),
+        ScaledQuantity.zero,
+      );
+
+      final receiptDetails = await getDetails(receipt.id);
+      expect(receiptDetails, isNotNull);
+      expect(receiptDetails!.lines, hasLength(2));
+      expect(receiptDetails.effectiveAttachments, hasLength(2));
+      expect(_listPermanentDocumentFiles(paths), hasLength(2));
+
+      // Transfer 8 saleable and 3 consumable from warehouse #1 to branch.
+      final transfer = await postTransfer(
+        sourceWarehouseId: 1,
+        targetWarehouseId: branch.id,
+        lines: <StockMovementLineInput>[
+          StockMovementLineInput(
+            productId: seeded.saleableId,
+            quantity: const ScaledQuantity(8000),
+          ),
+          StockMovementLineInput(
+            productId: seeded.consumableId,
+            quantity: const ScaledQuantity(3000),
+          ),
+        ],
+        description: 'تحويل للفرع',
+      );
+      expect(transfer.movementType, StockMovementType.transfer);
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: 1),
+        const ScaledQuantity(7000),
+      );
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: branch.id),
+        const ScaledQuantity(8000),
+      );
+      expect(
+        await getBalance(seeded.consumableId, warehouseId: 1),
+        const ScaledQuantity(7000),
+      );
+      expect(
+        await getBalance(seeded.consumableId, warehouseId: branch.id),
+        const ScaledQuantity(3000),
+      );
+      // Global sum ignores net-zero transfers.
+      expect(await getBalance(seeded.saleableId), const ScaledQuantity(15000));
+
+      final transferDetails = await getDetails(transfer.id);
+      expect(transferDetails!.warehouseName, 'المخزن الرئيسي');
+      expect(transferDetails.targetWarehouseName, 'مخزن الفرع');
+
+      // Spend 6 from branch -> now reversing the 8-unit transfer must fail!
+      await postIssue(
+        productId: seeded.saleableId,
+        quantity: const ScaledQuantity(6000),
+        warehouseId: branch.id,
+      );
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: branch.id),
+        const ScaledQuantity(2000),
+      );
+
+      await expectLater(
+        reverseMovement(movementId: transfer.id),
+        throwsA(isA<InsufficientStockFailure>()),
+      );
+
+      // Direct edit: reducing receipt saleable below transferred-out amount fails & rolls back!
+      // Warehouse 1 currently has 7 saleable; receipt gave +5. Setting receipt to +0 is impossible anyway,
+      // and setting receipt saleable to 1 fails when reducing further after another issue of 6.
+      await postIssue(
+        productId: seeded.saleableId,
+        quantity: const ScaledQuantity(6000),
+        warehouseId: 1,
+      ); // Warehouse 1 now has 1 saleable.
+      await expectLater(
+        updateMovement(
+          movementId: receipt.id,
+          warehouseId: 1,
+          lines: <StockMovementLineInput>[
+            StockMovementLineInput(
+              productId: seeded.saleableId,
+              quantity: const ScaledQuantity(2000), // drops balance by 3 -> -2!
+            ),
+            StockMovementLineInput(
+              productId: seeded.consumableId,
+              quantity: const ScaledQuantity(6000),
+            ),
+          ],
+          occurredAt: clock.now(),
+        ),
+        throwsA(isA<InsufficientStockFailure>()),
+      );
+      // Rollback preserved balance (1) and both attachments!
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: 1),
+        const ScaledQuantity(1000),
+      );
+      expect(
+        (await getDetails(receipt.id))!.effectiveAttachments,
+        hasLength(2),
+      );
+
+      // Valid direct edit on receipt: increase quantity (+5 -> +9) and remove 1 photo, add 1 new photo.
+      final draft3 = await stageDoc(
+        bytes: _makeTestJpegBytes(),
+        documentType: DocumentType.receiptSlip,
+        originalFileName: 'r3.jpg',
+      );
+      final existingAttachmentId = receiptDetails.effectiveAttachments.first.id;
+      await updateMovement(
+        movementId: receipt.id,
+        warehouseId: 1,
+        lines: <StockMovementLineInput>[
+          StockMovementLineInput(
+            productId: seeded.saleableId,
+            quantity: const ScaledQuantity(9000),
+          ),
+          StockMovementLineInput(
+            productId: seeded.consumableId,
+            quantity: const ScaledQuantity(6000),
+          ),
+        ],
+        occurredAt: clock.now(),
+        description: 'توريد معدل',
+        addedDocuments: <PendingDocumentDraft>[draft3],
+        removedDocumentIds: <int>[existingAttachmentId],
+      );
+      expect(
+        await getBalance(seeded.saleableId, warehouseId: 1),
+        const ScaledQuantity(5000),
+      );
+      final updatedDetails = await getDetails(receipt.id);
+      expect(updatedDetails!.description, 'توريد معدل');
+      expect(updatedDetails.effectiveAttachments, hasLength(2));
+      expect(
+        updatedDetails.effectiveAttachments.any(
+          (d) => d.originalFileName == 'r3.jpg',
+        ),
+        isTrue,
+      );
+      // Physical removed file was cleaned up after commit -> still 2 files total!
+      expect(_listPermanentDocumentFiles(paths), hasLength(2));
     });
   });
 }

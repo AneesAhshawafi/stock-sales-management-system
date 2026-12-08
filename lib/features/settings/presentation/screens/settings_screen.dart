@@ -7,6 +7,7 @@ import 'package:stock_sales_management_system/core/presentation/theme/app_colors
 import 'package:stock_sales_management_system/core/presentation/theme/app_spacing.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_typography.dart';
 import 'package:stock_sales_management_system/core/presentation/widgets/widgets.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/warehouse.dart';
 import 'package:stock_sales_management_system/features/settings/presentation/controllers/settings_controller.dart';
 
 /// Settings screen for local user switching/management, receipt document
@@ -23,12 +24,17 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _userNameController = TextEditingController();
+  final TextEditingController _warehouseNameController =
+      TextEditingController();
   String? _addUserError;
+  String? _addWarehouseError;
   bool _isSubmittingUser = false;
+  bool _isSubmittingWarehouse = false;
 
   @override
   void dispose() {
     _userNameController.dispose();
+    _warehouseNameController.dispose();
     super.dispose();
   }
 
@@ -80,7 +86,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _handleRenameUser(LocalUser user) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => _RenameUserDialog(
+      builder: (_) => _RenameEntityDialog(
+        dialogTitle: 'تعديل اسم المستخدم',
+        fieldLabel: 'اسم المستخدم',
         initialName: user.displayName,
         onSave: (newName) => ref
             .read(settingsControllerProvider.notifier)
@@ -89,6 +97,88 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (saved == true && mounted) {
       _showFeedback('تم تحديث اسم المستخدم.');
+    }
+  }
+
+  Future<void> _handleAddWarehouse() async {
+    if (_isSubmittingWarehouse) return;
+    setState(() {
+      _isSubmittingWarehouse = true;
+      _addWarehouseError = null;
+    });
+
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .createWarehouse(_warehouseNameController.text);
+
+    if (!mounted) return;
+    setState(() {
+      _isSubmittingWarehouse = false;
+      _addWarehouseError = error;
+    });
+
+    if (error == null) {
+      _warehouseNameController.clear();
+      _showFeedback('تمت إضافة المخزن بنجاح.');
+    }
+  }
+
+  Future<void> _handleRenameWarehouse(Warehouse warehouse) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _RenameEntityDialog(
+        dialogTitle: 'تعديل اسم المخزن',
+        fieldLabel: 'اسم المخزن',
+        initialName: warehouse.name,
+        onSave: (newName) => ref
+            .read(settingsControllerProvider.notifier)
+            .renameWarehouse(warehouseId: warehouse.id, name: newName),
+      ),
+    );
+    if (saved == true && mounted) {
+      _showFeedback('تم تحديث اسم المخزن.');
+    }
+  }
+
+  Future<void> _handleSetSalesWarehouse(int warehouseId) async {
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .setSalesWarehouse(warehouseId);
+    if (!mounted) return;
+    if (error != null) {
+      _showFeedback(error, isError: true);
+    } else {
+      _showFeedback('تم ربط المبيعات بالمخزن المحدد.');
+    }
+  }
+
+  Future<void> _handleToggleCentralWorkingDate(bool value) async {
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .setEnableCentralWorkingDate(value);
+    if (!mounted) return;
+    if (error != null) {
+      _showFeedback(error, isError: true);
+    }
+  }
+
+  Future<void> _handleToggleOperationDateReminder(bool value) async {
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .setEnableOperationDateReminder(value);
+    if (!mounted) return;
+    if (error != null) {
+      _showFeedback(error, isError: true);
+    }
+  }
+
+  Future<void> _handleToggleLowStockAlerts(bool value) async {
+    final error = await ref
+        .read(settingsControllerProvider.notifier)
+        .setEnableLowStockAlerts(value);
+    if (!mounted) return;
+    if (error != null) {
+      _showFeedback(error, isError: true);
     }
   }
 
@@ -211,20 +301,122 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
 
-        // 2. Receipt document attachment policy
+        // 2. Warehouses & Sales warehouse linkage
         AppCard(
-          child: SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'إلزامية صورة مستند التوريد',
-              style: AppTypography.titleMedium,
-            ),
-            subtitle: Text(
-              'عند التفعيل، يتطلب اعتماد حركة التوريد إرفاق صورة مستند.',
-              style: AppTypography.bodySmall,
-            ),
-            value: settings.requireReceiptDocument,
-            onChanged: _handleToggleRequireReceiptDocument,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    LucideIcons.warehouse,
+                    size: 20,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    'المخازن ومخزن المبيعات',
+                    style: AppTypography.titleMedium,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'أنشئ المخازن أو أعد تسميتها، وحدد المخزن الذي تُخصم منه فواتير قسم المبيعات.',
+                style: AppTypography.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ...viewState.warehouses.map(
+                (warehouse) => _WarehouseRow(
+                  warehouse: warehouse,
+                  isSalesWarehouse: warehouse.id == settings.salesWarehouseId,
+                  onSelectSalesWarehouse: () =>
+                      _handleSetSalesWarehouse(warehouse.id),
+                  onRename: () => _handleRenameWarehouse(warehouse),
+                ),
+              ),
+              const Divider(height: AppSpacing.xl),
+              LabeledInputField(
+                label: 'إضافة مخزن جديد',
+                hintText: 'مثال: مخزن الفرع الثاني',
+                controller: _warehouseNameController,
+                errorText: _addWarehouseError,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _handleAddWarehouse(),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              PrimaryButton(
+                label: 'إضافة مخزن',
+                icon: LucideIcons.plus,
+                isLoading: _isSubmittingWarehouse,
+                isFullWidth: true,
+                onPressed: _handleAddWarehouse,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+
+        // 3. Working date & document attachment policies
+        AppCard(
+          child: Column(
+            children: [
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'إلزامية صورة مستند التوريد',
+                  style: AppTypography.titleMedium,
+                ),
+                subtitle: Text(
+                  'عند التفعيل، يتطلب اعتماد حركة التوريد إرفاق صورة مستند.',
+                  style: AppTypography.bodySmall,
+                ),
+                value: settings.requireReceiptDocument,
+                onChanged: _handleToggleRequireReceiptDocument,
+              ),
+              const Divider(height: AppSpacing.lg),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'إظهار التاريخ المركزي في الرئيسية',
+                  style: AppTypography.titleMedium,
+                ),
+                subtitle: Text(
+                  'يتيح تحديد تاريخ عمل موحد من الصفحة الرئيسية ليكون التاريخ الافتراضي للعمليات.',
+                  style: AppTypography.bodySmall,
+                ),
+                value: settings.enableCentralWorkingDate,
+                onChanged: _handleToggleCentralWorkingDate,
+              ),
+              const Divider(height: AppSpacing.lg),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'تذكير تغيير التاريخ عند العمليات',
+                  style: AppTypography.titleMedium,
+                ),
+                subtitle: Text(
+                  'يعرض تنبيهاً واضحاً بتاريخ العملية داخل شاشات البيع والمخزون والخزنة.',
+                  style: AppTypography.bodySmall,
+                ),
+                value: settings.enableOperationDateReminder,
+                onChanged: _handleToggleOperationDateReminder,
+              ),
+              const Divider(height: AppSpacing.lg),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'تنبيهات انخفاض المخزون',
+                  style: AppTypography.titleMedium,
+                ),
+                subtitle: Text(
+                  'عند التفعيل، تظهر تنبيهات المنتجات التي بلغت أو انخفضت عن حد التنبيه في الرئيسية والمخزون.',
+                  style: AppTypography.bodySmall,
+                ),
+                value: settings.enableLowStockAlerts,
+                onChanged: _handleToggleLowStockAlerts,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -396,6 +588,97 @@ class _UserRow extends StatelessWidget {
   }
 }
 
+class _WarehouseRow extends StatelessWidget {
+  const _WarehouseRow({
+    required this.warehouse,
+    required this.isSalesWarehouse,
+    required this.onSelectSalesWarehouse,
+    required this.onRename,
+  });
+
+  final Warehouse warehouse;
+  final bool isSalesWarehouse;
+  final VoidCallback onSelectSalesWarehouse;
+  final VoidCallback onRename;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: isSalesWarehouse ? AppColors.primarySurface : AppColors.card,
+        borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
+        border: Border.all(
+          color: isSalesWarehouse ? AppColors.primary : AppColors.border,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'ربط قسم المبيعات بهذا المخزن',
+            onPressed: warehouse.isActive && !isSalesWarehouse
+                ? onSelectSalesWarehouse
+                : null,
+            icon: Icon(
+              isSalesWarehouse ? LucideIcons.checkCircle2 : LucideIcons.circle,
+              color: isSalesWarehouse
+                  ? AppColors.primary
+                  : AppColors.textSecondary,
+              size: 20,
+            ),
+          ),
+          Expanded(
+            child: InkWell(
+              onTap: warehouse.isActive && !isSalesWarehouse
+                  ? onSelectSalesWarehouse
+                  : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(warehouse.name, style: AppTypography.titleSmall),
+                  const SizedBox(height: AppSpacing.xs),
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      if (isSalesWarehouse)
+                        const SemanticBadge(
+                          label: 'مخزن المبيعات',
+                          icon: LucideIcons.shoppingBag,
+                          tone: SemanticTone.info,
+                        ),
+                      if (warehouse.isDefault)
+                        const SemanticBadge(
+                          label: 'الافتراضي',
+                          icon: LucideIcons.warehouse,
+                          tone: SemanticTone.neutral,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'تعديل اسم المخزن',
+            onPressed: onRename,
+            icon: const Icon(
+              LucideIcons.pencil,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _InfoRow extends StatelessWidget {
   const _InfoRow({required this.label, required this.value});
 
@@ -419,17 +702,24 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-class _RenameUserDialog extends StatefulWidget {
-  const _RenameUserDialog({required this.initialName, required this.onSave});
+class _RenameEntityDialog extends StatefulWidget {
+  const _RenameEntityDialog({
+    required this.dialogTitle,
+    required this.fieldLabel,
+    required this.initialName,
+    required this.onSave,
+  });
 
+  final String dialogTitle;
+  final String fieldLabel;
   final String initialName;
   final Future<String?> Function(String newName) onSave;
 
   @override
-  State<_RenameUserDialog> createState() => _RenameUserDialogState();
+  State<_RenameEntityDialog> createState() => _RenameEntityDialogState();
 }
 
-class _RenameUserDialogState extends State<_RenameUserDialog> {
+class _RenameEntityDialogState extends State<_RenameEntityDialog> {
   late final TextEditingController _controller;
   String? _error;
   bool _saving = false;
@@ -467,9 +757,9 @@ class _RenameUserDialogState extends State<_RenameUserDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('تعديل اسم المستخدم'),
+      title: Text(widget.dialogTitle),
       content: LabeledInputField(
-        label: 'اسم المستخدم',
+        label: widget.fieldLabel,
         hintText: 'أدخل الاسم الجديد',
         controller: _controller,
         errorText: _error,

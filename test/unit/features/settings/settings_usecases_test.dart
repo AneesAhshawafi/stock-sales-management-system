@@ -8,10 +8,14 @@ import 'package:stock_sales_management_system/features/settings/domain/usecases/
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_app_settings_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_users_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/set_active_user_usecase.dart';
+import 'package:stock_sales_management_system/features/settings/domain/usecases/set_central_working_date_enabled_usecase.dart';
+import 'package:stock_sales_management_system/features/settings/domain/usecases/set_operation_date_reminder_enabled_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/set_require_receipt_document_usecase.dart';
+import 'package:stock_sales_management_system/features/settings/domain/usecases/set_sales_warehouse_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/toggle_user_active_usecase.dart';
 
 class _InMemorySettingsRepository implements SettingsRepository {
+  final Set<int> activeWarehouseIds = <int>{1};
   final Map<int, LocalUser> users = <int, LocalUser>{
     1: const LocalUser(
       id: 1,
@@ -81,6 +85,30 @@ class _InMemorySettingsRepository implements SettingsRepository {
   @override
   Future<void> setOnboardingCompleted(bool completed) async {
     settings = settings.copyWith(onboardingCompleted: completed);
+  }
+
+  @override
+  Future<bool> isActiveWarehouseExists(int warehouseId) async =>
+      activeWarehouseIds.contains(warehouseId);
+
+  @override
+  Future<void> setSalesWarehouseId(int warehouseId) async {
+    settings = settings.copyWith(salesWarehouseId: warehouseId);
+  }
+
+  @override
+  Future<void> setEnableCentralWorkingDate(bool enabled) async {
+    settings = settings.copyWith(enableCentralWorkingDate: enabled);
+  }
+
+  @override
+  Future<void> setEnableOperationDateReminder(bool enabled) async {
+    settings = settings.copyWith(enableOperationDateReminder: enabled);
+  }
+
+  @override
+  Future<void> setEnableLowStockAlerts(bool enabled) async {
+    settings = settings.copyWith(enableLowStockAlerts: enabled);
   }
 
   @override
@@ -171,4 +199,40 @@ void main() {
     await setRequireReceiptDocument(true);
     expect((await getAppSettings()).requireReceiptDocument, isTrue);
   });
+
+  test(
+    'SetSalesWarehouseUseCase validates active warehouse and updates setting',
+    () async {
+      final setSalesWarehouse = SetSalesWarehouseUseCase(repo);
+      await expectLater(
+        () => setSalesWarehouse(0),
+        throwsA(isA<NotFoundFailure>()),
+      );
+      await expectLater(
+        () => setSalesWarehouse(2),
+        throwsA(isA<NotFoundFailure>()),
+      );
+      repo.activeWarehouseIds.add(2);
+      await setSalesWarehouse(2);
+      expect((await getAppSettings()).salesWarehouseId, 2);
+    },
+  );
+
+  test(
+    'central working date and operation reminder toggles persist in settings',
+    () async {
+      final setCentral = SetCentralWorkingDateEnabledUseCase(repo);
+      final setReminder = SetOperationDateReminderEnabledUseCase(repo);
+
+      expect((await getAppSettings()).enableCentralWorkingDate, isTrue);
+      expect((await getAppSettings()).enableOperationDateReminder, isTrue);
+
+      await setCentral(false);
+      await setReminder(false);
+
+      final updated = await getAppSettings();
+      expect(updated.enableCentralWorkingDate, isFalse);
+      expect(updated.enableOperationDateReminder, isFalse);
+    },
+  );
 }

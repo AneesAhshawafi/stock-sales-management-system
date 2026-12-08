@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stock_sales_management_system/core/di/core_providers.dart';
+import 'package:stock_sales_management_system/core/di/inventory_providers.dart';
 import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 import 'package:stock_sales_management_system/core/di/sales_providers.dart';
+import 'package:stock_sales_management_system/core/di/settings_providers.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/product_stock_summary.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/warehouse.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product_filter.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product_type.dart';
@@ -39,6 +43,65 @@ final salesListFilterProvider =
       SalesListFilterNotifier.new,
     );
 
+/// Resolves the active [Warehouse] linked to sales via
+/// `app_settings.sales_warehouse_id`.
+final salesLinkedWarehouseProvider = FutureProvider<Warehouse>((ref) async {
+  ref.watch(settingsVersionProvider);
+  ref.watch(warehousesVersionProvider);
+  final warehouseId = await ref.watch(salesWarehouseIdProvider.future);
+  final getWarehouses = await ref.watch(getWarehousesUseCaseProvider.future);
+  final warehouses = await getWarehouses();
+  for (final warehouse in warehouses) {
+    if (warehouse.id == warehouseId && warehouse.isActive) {
+      return warehouse;
+    }
+  }
+  for (final warehouse in warehouses) {
+    if (warehouse.isDefault) {
+      return warehouse;
+    }
+  }
+  return Warehouse(
+    id: warehouseId,
+    name: 'المخزن الرئيسي',
+    isDefault: true,
+    isActive: true,
+    createdAt: DateTime(2026),
+    updatedAt: DateTime(2026),
+  );
+}, retry: _noRetry);
+
+/// Loads active `saleable` product stock summaries in [warehouseId].
+final salesWarehouseStockSummariesByIdProvider =
+    FutureProvider.family<List<ProductStockSummary>, int>((
+      ref,
+      warehouseId,
+    ) async {
+      ref.watch(catalogVersionProvider);
+      ref.watch(inventoryVersionProvider);
+      ref.watch(warehousesVersionProvider);
+      final getSummaries = await ref.watch(
+        getStockSummariesUseCaseProvider.future,
+      );
+      final all = await getSummaries(
+        activeOnly: true,
+        warehouseId: warehouseId,
+      );
+      return all
+          .where((s) => s.productType == ProductType.saleable)
+          .toList(growable: false);
+    }, retry: _noRetry);
+
+/// Loads active `saleable` product stock summaries in the currently linked
+/// sales warehouse (`sales_warehouse_id`).
+final salesWarehouseStockSummariesProvider =
+    FutureProvider<List<ProductStockSummary>>((ref) async {
+      final warehouse = await ref.watch(salesLinkedWarehouseProvider.future);
+      return ref.watch(
+        salesWarehouseStockSummariesByIdProvider(warehouse.id).future,
+      );
+    }, retry: _noRetry);
+
 /// Loads filtered sales invoices for [SalesListScreen].
 final salesListProvider = FutureProvider<List<Sale>>((ref) async {
   ref.watch(salesVersionProvider);
@@ -69,12 +132,16 @@ final saleableActiveProductsProvider = FutureProvider<List<Product>>((
   );
 }, retry: _noRetry);
 
-/// Refreshes sales presentation providers after posting or reversing a sale.
+/// Refreshes sales presentation providers after posting, editing, or reversing a
+/// sale.
 void invalidateSalesProviders(WidgetRef ref, {int? saleId}) {
   ref.read(salesVersionProvider.notifier).bump();
   ref.read(inventoryVersionProvider.notifier).bump();
   ref.read(cashboxVersionProvider.notifier).bump();
   ref.invalidate(salesListProvider);
+  ref.invalidate(salesLinkedWarehouseProvider);
+  ref.invalidate(salesWarehouseStockSummariesProvider);
+  ref.invalidate(salesWarehouseStockSummariesByIdProvider);
   if (saleId != null) {
     ref.invalidate(saleDetailsProvider(saleId));
   }

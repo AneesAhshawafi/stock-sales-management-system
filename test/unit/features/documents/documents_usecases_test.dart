@@ -13,8 +13,11 @@ import 'package:stock_sales_management_system/features/documents/domain/reposito
 import 'package:stock_sales_management_system/features/documents/domain/services/document_image_processor.dart';
 import 'package:stock_sales_management_system/features/documents/domain/services/document_storage_contract.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/commit_pending_document_usecase.dart';
+import 'package:stock_sales_management_system/features/documents/domain/usecases/commit_pending_documents_usecase.dart';
+import 'package:stock_sales_management_system/features/documents/domain/usecases/delete_source_documents_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/discard_temp_document_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/get_source_document_usecase.dart';
+import 'package:stock_sales_management_system/features/documents/domain/usecases/get_source_documents_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/process_document_image_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/read_document_bytes_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/resolve_document_path_usecase.dart';
@@ -63,6 +66,12 @@ class _FakeStorage implements DocumentStorageContract {
   }
 
   @override
+  Future<void> deleteCommittedDocument(String relativePath) async {
+    deletedPaths.add(relativePath);
+    files.remove(relativePath);
+  }
+
+  @override
   Future<bool> documentExists(String pathOrRelativePath) async =>
       files.containsKey(pathOrRelativePath);
 
@@ -85,8 +94,9 @@ class _FakeStorage implements DocumentStorageContract {
 }
 
 class _FakeDocumentsRepository implements DocumentsRepository {
-  final Map<(DocumentSourceType, int), DocumentAttachment> store =
-      <(DocumentSourceType, int), DocumentAttachment>{};
+  final Map<(DocumentSourceType, int), List<DocumentAttachment>> store =
+      <(DocumentSourceType, int), List<DocumentAttachment>>{};
+  final List<String> cleanedPaths = <String>[];
   int _idSeq = 0;
   TransactionContext? lastTx;
 
@@ -97,7 +107,38 @@ class _FakeDocumentsRepository implements DocumentsRepository {
     TransactionContext? tx,
   }) async {
     lastTx = tx;
-    return store[(sourceType, sourceId)];
+    final items = store[(sourceType, sourceId)];
+    if (items == null || items.isEmpty) return null;
+    return items.first;
+  }
+
+  @override
+  Future<List<DocumentAttachment>> listBySource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    TransactionContext? tx,
+  }) async {
+    lastTx = tx;
+    return List<DocumentAttachment>.unmodifiable(
+      store[(sourceType, sourceId)] ?? const <DocumentAttachment>[],
+    );
+  }
+
+  @override
+  Future<Map<int, List<DocumentAttachment>>> listBySourceIds({
+    required DocumentSourceType sourceType,
+    required List<int> sourceIds,
+    TransactionContext? tx,
+  }) async {
+    lastTx = tx;
+    return <int, List<DocumentAttachment>>{
+      for (final sourceId in sourceIds)
+        if ((store[(sourceType, sourceId)] ?? const <DocumentAttachment>[])
+            .isNotEmpty)
+          sourceId: List<DocumentAttachment>.unmodifiable(
+            store[(sourceType, sourceId)]!,
+          ),
+    };
   }
 
   @override
@@ -110,21 +151,71 @@ class _FakeDocumentsRepository implements DocumentsRepository {
     required PendingDocumentDraft draft,
     TransactionContext? tx,
   }) async {
-    lastTx = tx;
-    if (store.containsKey((sourceType, sourceId))) {
-      throw const AttachmentLimitExceededFailure();
-    }
-    final attachment = DocumentAttachment(
-      id: ++_idSeq,
+    final saved = await saveAllForSource(
       sourceType: sourceType,
       sourceId: sourceId,
-      documentType: draft.documentType,
-      relativePath: 'documents/2026/12/att_$_idSeq.jpg',
-      originalFileName: draft.originalFileName,
-      createdAt: DateTime(2026, 12, 4, 10, 0),
+      drafts: <PendingDocumentDraft>[draft],
+      tx: tx,
     );
-    store[(sourceType, sourceId)] = attachment;
-    return attachment;
+    return saved.single;
+  }
+
+  @override
+  Future<List<DocumentAttachment>> saveAllForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<PendingDocumentDraft> drafts,
+    TransactionContext? tx,
+  }) async {
+    lastTx = tx;
+    final list = store.putIfAbsent((
+      sourceType,
+      sourceId,
+    ), () => <DocumentAttachment>[]);
+    final created = <DocumentAttachment>[];
+    for (final draft in drafts) {
+      final attachment = DocumentAttachment(
+        id: ++_idSeq,
+        sourceType: sourceType,
+        sourceId: sourceId,
+        documentType: draft.documentType,
+        relativePath: 'documents/2026/12/att_$_idSeq.jpg',
+        originalFileName: draft.originalFileName,
+        createdAt: DateTime(2026, 12, 4, 10, 0),
+      );
+      list.add(attachment);
+      created.add(attachment);
+    }
+    return created;
+  }
+
+  @override
+  Future<List<String>> deleteByIdsForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<int> documentIds,
+    TransactionContext? tx,
+  }) async {
+    lastTx = tx;
+    final list = store[(sourceType, sourceId)];
+    if (list == null) return const <String>[];
+    final deleted = <String>[];
+    list.removeWhere((item) {
+      if (documentIds.contains(item.id)) {
+        deleted.add(item.relativePath);
+        return true;
+      }
+      return false;
+    });
+    if (tx == null) {
+      cleanedPaths.addAll(deleted);
+    }
+    return deleted;
+  }
+
+  @override
+  Future<void> cleanupCommittedFiles(List<String> relativePaths) async {
+    cleanedPaths.addAll(relativePaths);
   }
 }
 
@@ -255,15 +346,13 @@ void main() {
       expect(saved.sourceId, 5);
       expect(repo.lastTx, same(tx));
 
-      await expectLater(
-        commit(
-          sourceType: DocumentSourceType.cashTransaction,
-          sourceId: 5,
-          draft: validDraft,
-          tx: tx,
-        ),
-        throwsA(isA<AttachmentLimitExceededFailure>()),
+      final saved2 = await commit(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceId: 5,
+        draft: validDraft,
+        tx: tx,
       );
+      expect(saved2.id, greaterThan(saved.id));
 
       final fetched = await getSource(
         sourceType: DocumentSourceType.cashTransaction,
@@ -271,6 +360,43 @@ void main() {
         tx: tx,
       );
       expect(fetched, saved);
+
+      final commitAll = CommitPendingDocumentsUseCase(repo);
+      final getAll = GetSourceDocumentsUseCase(repo);
+      final deleteDocs = DeleteSourceDocumentsUseCase(repo);
+
+      final batchSaved = await commitAll(
+        sourceType: DocumentSourceType.sale,
+        sourceId: 9,
+        drafts: const <PendingDocumentDraft>[
+          validDraft,
+          PendingDocumentDraft(
+            tempFilePath: '/tmp/staged_2.jpg',
+            originalFileName: 'slip_2.jpg',
+            documentType: DocumentType.saleDocument,
+          ),
+        ],
+        tx: tx,
+      );
+      expect(batchSaved, hasLength(2));
+      expect(
+        await getAll(sourceType: DocumentSourceType.sale, sourceId: 9, tx: tx),
+        hasLength(2),
+      );
+
+      final deletedPaths = await deleteDocs(
+        sourceType: DocumentSourceType.sale,
+        sourceId: 9,
+        documentIds: <int>[batchSaved.first.id],
+        tx: tx,
+      );
+      expect(deletedPaths, <String>[batchSaved.first.relativePath]);
+      await deleteDocs.cleanupCommittedFiles(deletedPaths);
+      expect(repo.cleanedPaths, contains(batchSaved.first.relativePath));
+      expect(
+        await getAll(sourceType: DocumentSourceType.sale, sourceId: 9, tx: tx),
+        hasLength(1),
+      );
 
       expect(
         () => getSource(sourceType: DocumentSourceType.sale, sourceId: -1),

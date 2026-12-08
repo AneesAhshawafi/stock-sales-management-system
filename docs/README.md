@@ -22,11 +22,11 @@
 | --- | --- | --- |
 | **البنية المشتركة، المال، الكميات، الأخطاء، القاعدة، التنقل، السمة** | `lib/core/**`, `lib/app/app.dart`, `tool/check_architecture.dart` | [core/core.md](core/core.md) |
 | **المنتجات ووحدات القياس** | `/products`, `/products/new`, `/products/:id/edit`, `/units` • `products`, `units` | [products_units/products_units.md](products_units/products_units.md) |
-| **المخزون، الافتتاحي، التوريد، التصريف، دفتر المخزون** | `/stock`, `/stock/opening`, `/stock/receipt`, `/stock/issue`, `/stock/ledger` • `stock_movements`, `stock_movement_lines` | [inventory/inventory.md](inventory/inventory.md) |
-| **فواتير المبيعات والربط الذري مع المخزون والخزنة** | `/sales`, `/sales/new`, `/sales/:id` • `sales`, `sale_lines` | [sales/sales.md](sales/sales.md) |
-| **الخزنة، الافتتاحي، المصروفات، الإيداعات البنكية** | `/cashbox`, `/cashbox/opening`, `/cashbox/expense/new`, `/cashbox/deposit/new` • `cash_transactions` | [cashbox/cashbox.md](cashbox/cashbox.md) |
+| **المخزون، المخازن المتعددة، التحويل المخزني، التفاصيل، التعديل** | `/stock`, `/stock/opening`, `/stock/receipt`, `/stock/issue`, `/stock/transfer`, `/stock/ledger`, `/stock/movements/:id` • `warehouses`, `stock_movements`, `stock_movement_lines` | [inventory/inventory.md](inventory/inventory.md) |
+| **فواتير المبيعات والربط بالمخزن والتعديل والمرفقات** | `/sales`, `/sales/new` (`?editId=`), `/sales/:id` • `sales`, `sale_lines` | [sales/sales.md](sales/sales.md) |
+| **الخزنة، الدفعات، الافتتاحي، المصروفات، الإيداعات، التفاصيل والتعديل** | `/cashbox`, `/cashbox/opening`, `/cashbox/expense/new`, `/cashbox/deposit/new`, `/cashbox/transactions/:id` • `cash_transactions` | [cashbox/cashbox.md](cashbox/cashbox.md) |
 | **ماسح المستندات أوفلاين، القص، التخزين المحلي** | `DocumentScannerEditorScreen`, `DocumentCropOverlay` • `documents` | [documents/documents.md](documents/documents.md) |
-| **التقارير اليومية، معاينة PDF، المشاركة** | `/reports`, `ReportPdfPreviewScreen` • `PdfReportGenerator` | [reports/reports.md](reports/reports.md) |
+| **التقارير (المدى الزمني، التصفية، إحصائيات الباقي، ومعاينة PDF)** | `/reports`, `ReportPdfPreviewScreen` • `PdfReportGenerator` | [reports/reports.md](reports/reports.md) |
 | **الشاشة الرئيسية، البطاقات الملخصة، الاختصارات السريعة** | `/` (`HomeScreen`, `GetHomeDashboardSummaryUseCase`) | [home/home.md](home/home.md) |
 | **الإعدادات، المستخدمون المحليون، الترحيب لأول تشغيل** | `/settings`, `WelcomeOnboardingScreen` • `users`, `app_settings` | [settings/settings.md](settings/settings.md) |
 | **النسخ الاحتياطي والاستعادة (`.ssmsbackup` وSAF)** | `/backup-restore` • `BackupArchiveService`, `SafBackupGateway` | [backup_restore/backup_restore.md](backup_restore/backup_restore.md) |

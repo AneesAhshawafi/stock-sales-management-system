@@ -4,6 +4,7 @@ enum StockMovementType {
   receipt('receipt', 'توريد'),
   issue('issue', 'تصريف'),
   sale('sale', 'مبيعات'),
+  transfer('transfer', 'تحويل مخزني'),
   correction('correction', 'تصحيح');
 
   const StockMovementType(this.dbValue, this.arabicLabel);

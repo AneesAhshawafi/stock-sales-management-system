@@ -14,6 +14,7 @@ import 'package:stock_sales_management_system/core/di/documents_providers.dart';
 import 'package:stock_sales_management_system/core/di/inventory_providers.dart';
 import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 import 'package:stock_sales_management_system/core/di/sales_providers.dart';
+import 'package:stock_sales_management_system/core/di/settings_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
@@ -25,6 +26,7 @@ import 'package:stock_sales_management_system/features/cashbox/domain/usecases/r
 import 'package:stock_sales_management_system/features/documents/data/storage/document_temp_directory_provider.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_type.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/pending_document_draft.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_line_input.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product_type.dart';
 import 'package:stock_sales_management_system/features/sales/domain/entities/sale_filter.dart';
 import 'package:stock_sales_management_system/features/sales/domain/entities/sale_line_input.dart';
@@ -469,5 +471,235 @@ void main() {
       () => reverseSale(saleId: sale1.id),
       throwsA(isA<AlreadyReversedFailure>()),
     );
+  });
+
+  test('sales resolve configured sales_warehouse_id and store multiple attachments', () async {
+    final now = DateTime(2026, 12, 4, 10, 0);
+    final container = createContainer(fixedNow: now);
+    addTearDown(container.dispose);
+
+    final seeded = await seedCatalogAndOpening(
+      container,
+      now: now,
+      openingStock: ScaledQuantity.fromInt(15),
+      cashOpening: const Money(5000),
+    );
+
+    final createWarehouse = await container.read(
+      createWarehouseUseCaseProvider.future,
+    );
+    final branchWarehouse = await createWarehouse('فرع عدن');
+
+    final setSalesWarehouse = await container.read(
+      setSalesWarehouseUseCaseProvider.future,
+    );
+    await setSalesWarehouse(branchWarehouse.id);
+
+    final postReceipt = await container.read(postReceiptUseCaseProvider.future);
+    await postReceipt(
+      warehouseId: branchWarehouse.id,
+      lines: <StockMovementLineInput>[
+        StockMovementLineInput(
+          productId: seeded.saleableId,
+          quantity: ScaledQuantity.fromInt(8),
+        ),
+      ],
+      occurredAt: now,
+      adoptZeroOpeningIfMissing: true,
+    );
+
+    final temp1 = File(p.join(tempDir.path, 'sale_multi_1.jpg'))
+      ..writeAsBytesSync(_makeJpeg());
+    final temp2 = File(p.join(tempDir.path, 'sale_multi_2.jpg'))
+      ..writeAsBytesSync(_makeJpeg());
+
+    final createSale = await container.read(
+      createAndPostSaleUseCaseProvider.future,
+    );
+    final sale = await createSale(
+      lines: <SaleLineInput>[
+        SaleLineInput(
+          productId: seeded.saleableId,
+          quantity: ScaledQuantity.fromInt(3),
+          unitPrice: const Money(2500),
+        ),
+      ],
+      documentDrafts: <PendingDocumentDraft>[
+        PendingDocumentDraft(
+          tempFilePath: temp1.path,
+          documentType: DocumentType.saleDocument,
+          originalFileName: 'inv1.jpg',
+        ),
+        PendingDocumentDraft(
+          tempFilePath: temp2.path,
+          documentType: DocumentType.saleDocument,
+          originalFileName: 'inv2.jpg',
+        ),
+      ],
+    );
+
+    expect(sale.warehouseId, branchWarehouse.id);
+    expect(sale.warehouseName, 'فرع عدن');
+
+    final getBalance = await container.read(
+      getProductBalanceUseCaseProvider.future,
+    );
+    // Branch deducted (8 - 3 = 5), Main warehouse untouched (15)
+    expect(
+      await getBalance(seeded.saleableId, warehouseId: branchWarehouse.id),
+      ScaledQuantity.fromInt(5),
+    );
+    expect(
+      await getBalance(seeded.saleableId, warehouseId: 1),
+      ScaledQuantity.fromInt(15),
+    );
+
+    final getDetails = await container.read(
+      getSaleDetailsUseCaseProvider.future,
+    );
+    final details = await getDetails(sale.id);
+    expect(details.warehouseName, 'فرع عدن');
+    expect(details.effectiveAttachments.length, 2);
+  });
+
+  test('UpdateSaleUseCase edits sale, stock, cashbox, and files atomically with timeline guard', () async {
+    final day1 = DateTime(2026, 12, 4, 10, 0);
+    final day2 = DateTime(2026, 12, 5, 10, 0);
+    final container = createContainer(fixedNow: day1);
+    addTearDown(container.dispose);
+
+    final seeded = await seedCatalogAndOpening(
+      container,
+      now: day1,
+      openingStock: ScaledQuantity.fromInt(10),
+      cashOpening: Money.zero,
+    );
+
+    final temp1 = File(p.join(tempDir.path, 'orig_1.jpg'))
+      ..writeAsBytesSync(_makeJpeg());
+    final temp2 = File(p.join(tempDir.path, 'orig_2.jpg'))
+      ..writeAsBytesSync(_makeJpeg());
+    final temp3 = File(p.join(tempDir.path, 'added_3.jpg'))
+      ..writeAsBytesSync(_makeJpeg());
+
+    final createSale = await container.read(
+      createAndPostSaleUseCaseProvider.future,
+    );
+    final sale = await createSale(
+      occurredAt: day1,
+      lines: <SaleLineInput>[
+        SaleLineInput(
+          productId: seeded.saleableId,
+          quantity: ScaledQuantity.fromInt(2),
+          unitPrice: const Money(3000),
+        ),
+      ],
+      documentDrafts: <PendingDocumentDraft>[
+        PendingDocumentDraft(
+          tempFilePath: temp1.path,
+          documentType: DocumentType.saleDocument,
+        ),
+        PendingDocumentDraft(
+          tempFilePath: temp2.path,
+          documentType: DocumentType.saleDocument,
+        ),
+      ],
+    );
+
+    // Post an expense of 5,000 on day2 relying on day1's 6,000 sale inflow.
+    final postExpense = await container.read(
+      postCashExpenseUseCaseProvider.future,
+    );
+    await postExpense(
+      amount: const Money(5000),
+      occurredAt: day2,
+      description: 'مصروف تشغيلي',
+      adoptZeroOpeningIfMissing: false,
+    );
+
+    final updateSale = await container.read(updateSaleUseCaseProvider.future);
+    final getDetails = await container.read(
+      getSaleDetailsUseCaseProvider.future,
+    );
+    final initialDetails = await getDetails(sale.id);
+    final firstDocId = initialDetails.effectiveAttachments.first.id;
+    final firstDocPath = initialDetails.effectiveAttachments.first.relativePath;
+
+    // 1) Shrinking sale total to 3,000 violates day2's 5,000 expense -> rolls back.
+    await expectLater(
+      () => updateSale(
+        saleId: sale.id,
+        occurredAt: day1,
+        lines: <SaleLineInput>[
+          SaleLineInput(
+            productId: seeded.saleableId,
+            quantity: ScaledQuantity.fromInt(1),
+            unitPrice: const Money(3000),
+          ),
+        ],
+      ),
+      throwsA(isA<InsufficientCashFailure>()),
+    );
+
+    final getBalance = await container.read(
+      getProductBalanceUseCaseProvider.future,
+    );
+    expect(await getBalance(seeded.saleableId), ScaledQuantity.fromInt(8));
+
+    // 2) Overselling stock during edit (available = 8 + 2 = 10; asking 11) -> rolls back.
+    await expectLater(
+      () => updateSale(
+        saleId: sale.id,
+        occurredAt: day1,
+        lines: <SaleLineInput>[
+          SaleLineInput(
+            productId: seeded.saleableId,
+            quantity: ScaledQuantity.fromInt(11),
+            unitPrice: const Money(3000),
+          ),
+        ],
+      ),
+      throwsA(isA<InsufficientStockFailure>()),
+    );
+
+    // 3) Valid edit: increase qty to 3 (total 9,000), remove doc1, add doc3.
+    final updated = await updateSale(
+      saleId: sale.id,
+      occurredAt: day1,
+      lines: <SaleLineInput>[
+        SaleLineInput(
+          productId: seeded.saleableId,
+          quantity: ScaledQuantity.fromInt(3),
+          unitPrice: const Money(3000),
+        ),
+      ],
+      addedDocuments: <PendingDocumentDraft>[
+        PendingDocumentDraft(
+          tempFilePath: temp3.path,
+          documentType: DocumentType.saleDocument,
+        ),
+      ],
+      removedDocumentIds: <int>[firstDocId],
+    );
+
+    expect(updated.total, const Money(9000));
+    expect(await getBalance(seeded.saleableId), ScaledQuantity.fromInt(7));
+
+    final getCashBalance = await container.read(
+      getCurrentCashBalanceUseCaseProvider.future,
+    );
+    // 0 opening + 9000 edited sale - 5000 expense = 4000
+    expect(await getCashBalance(), const Money(4000));
+
+    final afterDetails = await getDetails(sale.id);
+    expect(afterDetails.effectiveAttachments.length, 2);
+    expect(
+      afterDetails.effectiveAttachments.any((a) => a.id == firstDocId),
+      isFalse,
+    );
+
+    final paths = await container.read(appPathsProvider.future);
+    final deletedAbs = File(paths.resolveRelativeDocumentPath(firstDocPath));
+    expect(deletedAbs.existsSync(), isFalse);
   });
 }

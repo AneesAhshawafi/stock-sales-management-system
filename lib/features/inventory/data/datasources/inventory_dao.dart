@@ -1,5 +1,6 @@
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 
 /// SQLite data-access object for `stock_movements` and `stock_movement_lines`.
@@ -10,15 +11,22 @@ class InventoryDao {
 
   /// Queries derived product stock balances (`SUM(in) - SUM(out)` over
   /// `'posted'` and `'reversed'` movements) for `saleable` and `consumable`
-  /// products.
+  /// products, optionally scoped to [warehouseId].
   Future<List<Map<String, Object?>>> queryStockSummaries({
     String? searchQuery,
     bool activeOnly = true,
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
     final whereClauses = <String>[];
     final args = <Object?>[];
+
+    if (warehouseId != null) {
+      args.add(warehouseId);
+      args.add(warehouseId);
+      args.add(warehouseId);
+    }
 
     if (activeOnly) {
       whereClauses.add('p.is_active = 1');
@@ -34,6 +42,48 @@ class InventoryDao {
         ? ''
         : 'WHERE ${whereClauses.join(' AND ')}';
 
+    final balanceCaseSql = warehouseId != null
+        ? '''
+          CASE
+            WHEN m.status IN ('posted', 'reversed') AND m.warehouse_id = ? THEN
+              CASE
+                WHEN m.direction = 'in' THEN l.quantity
+                WHEN m.direction = 'out' THEN -l.quantity
+                ELSE 0
+              END
+            WHEN m.status IN ('posted', 'reversed') AND m.target_warehouse_id = ? THEN
+              CASE
+                WHEN m.movement_type = 'transfer' THEN l.quantity
+                WHEN m.movement_type = 'correction' THEN -l.quantity
+                ELSE 0
+              END
+            ELSE 0
+          END
+        '''
+        : '''
+          CASE
+            WHEN m.status IN ('posted', 'reversed') AND m.target_warehouse_id IS NULL AND m.direction = 'in' THEN l.quantity
+            WHEN m.status IN ('posted', 'reversed') AND m.target_warehouse_id IS NULL AND m.direction = 'out' THEN -l.quantity
+            ELSE 0
+          END
+        ''';
+
+    final openingCaseSql = warehouseId != null
+        ? '''
+          CASE
+            WHEN m.movement_type = 'opening'
+              AND m.status IN ('posted', 'reversed')
+              AND m.warehouse_id = ? THEN 1
+            ELSE 0
+          END
+        '''
+        : '''
+          CASE
+            WHEN m.movement_type = 'opening' AND m.status IN ('posted', 'reversed') THEN 1
+            ELSE 0
+          END
+        ''';
+
     return executor.rawQuery('''
       SELECT
         p.id AS product_id,
@@ -43,22 +93,8 @@ class InventoryDao {
         u.name AS unit_name,
         p.low_stock_threshold,
         p.is_active,
-        COALESCE(
-          SUM(
-            CASE
-              WHEN m.status IN ('posted', 'reversed') AND m.direction = 'in' THEN l.quantity
-              WHEN m.status IN ('posted', 'reversed') AND m.direction = 'out' THEN -l.quantity
-              ELSE 0
-            END
-          ),
-          0
-        ) AS current_balance,
-        MAX(
-          CASE
-            WHEN m.movement_type = 'opening' AND m.status IN ('posted', 'reversed') THEN 1
-            ELSE 0
-          END
-        ) AS has_opening_balance
+        COALESCE(SUM($balanceCaseSql), 0) AS current_balance,
+        MAX($openingCaseSql) AS has_opening_balance
       FROM ${DbTables.products} p
       INNER JOIN ${DbTables.units} u ON u.id = p.unit_id
       LEFT JOIN ${DbTables.stockMovementLines} l ON l.product_id = p.id
@@ -106,39 +142,58 @@ class InventoryDao {
   }
 
   /// Computes the derived stock balance (`SUM(in) - SUM(out)` scaled x1000)
-  /// for [productId] over `'posted'` and `'reversed'` movements.
+  /// for [productId] over `'posted'` and `'reversed'` movements, optionally
+  /// scoped to [warehouseId].
   Future<int> queryProductBalance(
     int productId, {
+    int? warehouseId,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
-    final rows = await executor.rawQuery(
-      '''
+    final balanceExpr = warehouseId != null
+        ? '''
+          CASE
+            WHEN m.warehouse_id = ? THEN
+              CASE
+                WHEN m.direction = 'in' THEN l.quantity
+                WHEN m.direction = 'out' THEN -l.quantity
+                ELSE 0
+              END
+            WHEN m.target_warehouse_id = ? THEN
+              CASE
+                WHEN m.movement_type = 'transfer' THEN l.quantity
+                WHEN m.movement_type = 'correction' THEN -l.quantity
+                ELSE 0
+              END
+            ELSE 0
+          END
+        '''
+        : '''
+          CASE
+            WHEN m.target_warehouse_id IS NULL AND m.direction = 'in' THEN l.quantity
+            WHEN m.target_warehouse_id IS NULL AND m.direction = 'out' THEN -l.quantity
+            ELSE 0
+          END
+        ''';
+    final args = warehouseId != null
+        ? <Object?>[warehouseId, warehouseId, productId]
+        : <Object?>[productId];
+    final rows = await executor.rawQuery('''
       SELECT
-        COALESCE(
-          SUM(
-            CASE
-              WHEN m.direction = 'in' THEN l.quantity
-              WHEN m.direction = 'out' THEN -l.quantity
-              ELSE 0
-            END
-          ),
-          0
-        ) AS balance
+        COALESCE(SUM($balanceExpr), 0) AS balance
       FROM ${DbTables.stockMovementLines} l
       INNER JOIN ${DbTables.stockMovements} m ON m.id = l.movement_id
       WHERE l.product_id = ?
         AND m.status IN ('posted', 'reversed')
-      ''',
-      <Object?>[productId],
-    );
+      ''', args);
     return (rows.single['balance']! as num).toInt();
   }
 
   /// Returns `true` when [productId] already has a posted or reversed
-  /// `'opening'` stock movement line.
+  /// `'opening'` stock movement line in [warehouseId].
   Future<bool> hasOpeningMovement(
     int productId, {
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -148,13 +203,32 @@ class InventoryDao {
       FROM ${DbTables.stockMovementLines} l
       INNER JOIN ${DbTables.stockMovements} m ON m.id = l.movement_id
       WHERE l.product_id = ?
+        AND m.warehouse_id = ?
         AND m.movement_type = 'opening'
         AND m.status IN ('posted', 'reversed')
       LIMIT 1
       ''',
-      <Object?>[productId],
+      <Object?>[productId, warehouseId],
     );
     return rows.isNotEmpty;
+  }
+
+  /// Fetches a warehouse row by [warehouseId].
+  Future<Map<String, Object?>?> queryWarehouseById(
+    int warehouseId, {
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.query(
+      DbTables.warehouses,
+      where: 'id = ?',
+      whereArgs: <Object?>[warehouseId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.single;
   }
 
   Future<int> insertMovement({
@@ -165,6 +239,8 @@ class InventoryDao {
     required String statusDbValue,
     required String createdAtIso,
     required TransactionContext tx,
+    int warehouseId = DatabaseSchemaV2.defaultWarehouseId,
+    int? targetWarehouseId,
     String? description,
     String? documentNumber,
     int? saleId,
@@ -175,6 +251,8 @@ class InventoryDao {
       'movement_type': movementTypeDbValue,
       'direction': directionDbValue,
       'occurred_at': occurredAtIso,
+      'warehouse_id': warehouseId,
+      'target_warehouse_id': targetWarehouseId,
       'description': description,
       'document_number': documentNumber,
       'sale_id': saleId,
@@ -183,6 +261,42 @@ class InventoryDao {
       'status': statusDbValue,
       'created_at': createdAtIso,
     });
+  }
+
+  Future<int> updateMovementHeader({
+    required int movementId,
+    required int warehouseId,
+    required int? targetWarehouseId,
+    required String occurredAtIso,
+    required String? description,
+    required String? documentNumber,
+    required TransactionContext tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.update(
+      DbTables.stockMovements,
+      <String, Object?>{
+        'warehouse_id': warehouseId,
+        'target_warehouse_id': targetWarehouseId,
+        'occurred_at': occurredAtIso,
+        'description': description,
+        'document_number': documentNumber,
+      },
+      where: "id = ? AND status = 'posted'",
+      whereArgs: <Object?>[movementId],
+    );
+  }
+
+  Future<int> deleteMovementLines(
+    int movementId, {
+    required TransactionContext tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.delete(
+      DbTables.stockMovementLines,
+      where: 'movement_id = ?',
+      whereArgs: <Object?>[movementId],
+    );
   }
 
   Future<int> insertMovementLine({
@@ -279,6 +393,7 @@ class InventoryDao {
 
   Future<List<Map<String, Object?>>> queryStockLedgerHeaders({
     int? productId,
+    int? warehouseId,
     String? movementTypeDbValue,
     String? startOccurredAtIso,
     String? endOccurredAtIso,
@@ -301,6 +416,12 @@ class InventoryDao {
       args.add(productId);
     }
 
+    if (warehouseId != null) {
+      whereClauses.add('(m.warehouse_id = ? OR m.target_warehouse_id = ?)');
+      args.add(warehouseId);
+      args.add(warehouseId);
+    }
+
     if (movementTypeDbValue != null) {
       whereClauses.add('m.movement_type = ?');
       args.add(movementTypeDbValue);
@@ -315,12 +436,17 @@ class InventoryDao {
     args.add(limit);
     args.add(offset);
 
-    return executor.rawQuery('''
+    return executor.rawQuery(
+      '''
       SELECT
         m.id,
         m.movement_type,
         m.direction,
         m.occurred_at,
+        m.warehouse_id,
+        m.target_warehouse_id,
+        COALESCE(w.name, ?) AS warehouse_name,
+        tw.name AS target_warehouse_name,
         m.description,
         m.document_number,
         m.sale_id,
@@ -332,11 +458,57 @@ class InventoryDao {
         rev.id AS reversed_by_movement_id
       FROM ${DbTables.stockMovements} m
       INNER JOIN ${DbTables.users} u ON u.id = m.created_by
+      LEFT JOIN ${DbTables.warehouses} w ON w.id = m.warehouse_id
+      LEFT JOIN ${DbTables.warehouses} tw ON tw.id = m.target_warehouse_id
       LEFT JOIN ${DbTables.stockMovements} rev ON rev.reversed_id = m.id
       WHERE ${whereClauses.join(' AND ')}
       ORDER BY m.occurred_at DESC, m.id DESC
       LIMIT ? OFFSET ?
-      ''', args);
+      ''',
+      <Object?>[DatabaseSchemaV2.defaultWarehouseName, ...args],
+    );
+  }
+
+  Future<Map<String, Object?>?> getStockLedgerHeaderById(
+    int movementId, {
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.rawQuery(
+      '''
+      SELECT
+        m.id,
+        m.movement_type,
+        m.direction,
+        m.occurred_at,
+        m.warehouse_id,
+        m.target_warehouse_id,
+        COALESCE(w.name, ?) AS warehouse_name,
+        tw.name AS target_warehouse_name,
+        m.description,
+        m.document_number,
+        m.sale_id,
+        m.reversed_id,
+        m.created_by,
+        m.status,
+        m.created_at,
+        u.display_name AS created_by_display_name,
+        rev.id AS reversed_by_movement_id
+      FROM ${DbTables.stockMovements} m
+      INNER JOIN ${DbTables.users} u ON u.id = m.created_by
+      LEFT JOIN ${DbTables.warehouses} w ON w.id = m.warehouse_id
+      LEFT JOIN ${DbTables.warehouses} tw ON tw.id = m.target_warehouse_id
+      LEFT JOIN ${DbTables.stockMovements} rev ON rev.reversed_id = m.id
+      WHERE m.id = ?
+        AND m.status IN ('posted', 'reversed')
+      LIMIT 1
+      ''',
+      <Object?>[DatabaseSchemaV2.defaultWarehouseName, movementId],
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.single;
   }
 
   Future<String?> readAppSetting(String key, {TransactionContext? tx}) async {

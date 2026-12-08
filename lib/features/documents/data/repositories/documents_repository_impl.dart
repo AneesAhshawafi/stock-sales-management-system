@@ -12,7 +12,8 @@ import '../../domain/repositories/documents_repository.dart';
 import '../../domain/services/document_storage_contract.dart';
 import '../datasources/documents_dao.dart';
 
-/// SQLite + local disk implementation of [DocumentsRepository].
+/// SQLite + local disk implementation of [DocumentsRepository] supporting
+/// unlimited attachments per operation.
 class DocumentsRepositoryImpl implements DocumentsRepository {
   const DocumentsRepositoryImpl({
     required this._dao,
@@ -32,110 +33,139 @@ class DocumentsRepositoryImpl implements DocumentsRepository {
     required int sourceId,
     required PendingDocumentDraft draft,
     TransactionContext? tx,
-  }) {
-    if (tx != null) {
-      return _saveInTransaction(
-        sourceType: sourceType,
-        sourceId: sourceId,
-        draft: draft,
-        tx: tx,
-      );
-    }
-    return _transactionRunner.runInTransaction(
-      (innerTx) => _saveInTransaction(
-        sourceType: sourceType,
-        sourceId: sourceId,
-        draft: draft,
-        tx: innerTx,
-      ),
+  }) async {
+    final saved = await saveAllForSource(
+      sourceType: sourceType,
+      sourceId: sourceId,
+      drafts: <PendingDocumentDraft>[draft],
+      tx: tx,
     );
+    return saved.single;
   }
 
-  Future<DocumentAttachment> _saveInTransaction({
+  @override
+  Future<List<DocumentAttachment>> saveAllForSource({
     required DocumentSourceType sourceType,
     required int sourceId,
-    required PendingDocumentDraft draft,
-    required TransactionContext tx,
-  }) async {
+    required List<PendingDocumentDraft> drafts,
+    TransactionContext? tx,
+  }) {
     if (sourceId <= 0) {
       throw const ValidationFailure(
         message: 'معرّف العملية غير صالح لإرفاق المستند.',
         code: 'invalid_document_source_id',
       );
     }
-
-    // 1. Ensure staged temp file exists and is non-empty before DB mutation.
-    final stagedBytes = await _storage.readDocumentBytes(draft.tempFilePath);
-    if (stagedBytes == null || stagedBytes.isEmpty) {
-      throw const DocumentStorageFailure(
-        cause: 'Pending document draft is missing or empty.',
+    if (drafts.isEmpty) {
+      return Future<List<DocumentAttachment>>.value(
+        const <DocumentAttachment>[],
       );
     }
-
-    // 2. Enforce max 1 attachment per operation before allocating permanent file.
-    final existing = await _dao.findBySource(
-      sourceType: sourceType,
-      sourceId: sourceId,
-      tx: tx,
-    );
-    if (existing != null) {
-      throw const AttachmentLimitExceededFailure();
-    }
-
-    final createdAt = _clock.now();
-    final createdAtIso = IsoDate.formatTimestamp(createdAt);
-    final relativePath = _storage.allocateRelativeDocumentPath(
-      createdAt: createdAt,
-    );
-
-    // 3. Persist DB row FIRST inside transaction so FK/UNIQUE failures never
-    // leave orphaned files in `documents/`.
-    final int insertedId;
-    try {
-      insertedId = await _dao.insertDocument(
+    if (tx != null) {
+      return _saveAllInTransaction(
         sourceType: sourceType,
         sourceId: sourceId,
-        documentType: draft.documentType.dbValue,
-        filePath: relativePath,
-        originalFileName: draft.originalFileName,
-        createdAt: createdAtIso,
+        drafts: drafts,
         tx: tx,
       );
-    } on DatabaseException catch (error) {
-      if (error.isUniqueConstraintError()) {
-        throw AttachmentLimitExceededFailure(cause: error);
-      }
-      final msg = error.toString().toUpperCase();
-      if (msg.contains('FOREIGN KEY')) {
-        throw NotFoundFailure(cause: error);
-      }
-      throw DocumentStorageFailure(cause: error);
     }
-
-    // 4. Write permanent file into `documents/YYYY/MM/<uuid>.jpg`. Any failure
-    // throws DocumentStorageFailure and rolls back the enclosing SQLite tx.
-    final committedPath = await _storage.commitTempDocument(
-      tempFilePath: draft.tempFilePath,
-      createdAt: createdAt,
-      targetRelativePath: relativePath,
+    return _transactionRunner.runInTransaction(
+      (innerTx) => _saveAllInTransaction(
+        sourceType: sourceType,
+        sourceId: sourceId,
+        drafts: drafts,
+        tx: innerTx,
+      ),
     );
+  }
 
-    // 5. Best-effort cleanup of the staged temp file.
+  Future<List<DocumentAttachment>> _saveAllInTransaction({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<PendingDocumentDraft> drafts,
+    required TransactionContext tx,
+  }) async {
+    final committedDiskPaths = <String>[];
+    final stagedTempPathsToDelete = <String>[];
+    final savedAttachments = <DocumentAttachment>[];
+
     try {
-      await _storage.deleteTempDocument(draft.tempFilePath);
+      for (final draft in drafts) {
+        // 1. Ensure staged temp file exists and is non-empty before DB mutation.
+        final stagedBytes = await _storage.readDocumentBytes(
+          draft.tempFilePath,
+        );
+        if (stagedBytes == null || stagedBytes.isEmpty) {
+          throw const DocumentStorageFailure(
+            cause: 'Pending document draft is missing or empty.',
+          );
+        }
+
+        final createdAt = _clock.now();
+        final createdAtIso = IsoDate.formatTimestamp(createdAt);
+        final relativePath = _storage.allocateRelativeDocumentPath(
+          createdAt: createdAt,
+        );
+
+        // 2. Persist DB row FIRST inside transaction so FK/SQL failures never
+        // leave orphaned files in `documents/`.
+        final int insertedId;
+        try {
+          insertedId = await _dao.insertDocument(
+            sourceType: sourceType,
+            sourceId: sourceId,
+            documentType: draft.documentType.dbValue,
+            filePath: relativePath,
+            originalFileName: draft.originalFileName,
+            createdAt: createdAtIso,
+            tx: tx,
+          );
+        } on DatabaseException catch (error) {
+          final msg = error.toString().toUpperCase();
+          if (msg.contains('FOREIGN KEY')) {
+            throw NotFoundFailure(cause: error);
+          }
+          throw DocumentStorageFailure(cause: error);
+        }
+
+        // 3. Write permanent file into `documents/YYYY/MM/<uuid>.jpg`.
+        final committedPath = await _storage.commitTempDocument(
+          tempFilePath: draft.tempFilePath,
+          createdAt: createdAt,
+          targetRelativePath: relativePath,
+        );
+        committedDiskPaths.add(committedPath);
+        stagedTempPathsToDelete.add(draft.tempFilePath);
+
+        savedAttachments.add(
+          DocumentAttachment(
+            id: insertedId,
+            sourceType: sourceType,
+            sourceId: sourceId,
+            documentType: draft.documentType,
+            relativePath: committedPath,
+            originalFileName: draft.originalFileName,
+            createdAt: createdAt,
+          ),
+        );
+      }
     } catch (_) {
-      // Do not fail a committed operation if temp cleanup fails.
+      // Roll back any permanent files written during this failed batch so disk
+      // stays consistent with the rolled-back SQLite transaction.
+      await cleanupCommittedFiles(committedDiskPaths);
+      rethrow;
     }
 
-    return DocumentAttachment(
-      id: insertedId,
-      sourceType: sourceType,
-      sourceId: sourceId,
-      documentType: draft.documentType,
-      relativePath: committedPath,
-      originalFileName: draft.originalFileName,
-      createdAt: createdAt,
-    );
+    // 4. Best-effort cleanup of the staged temp files once all entries succeeded.
+    for (final tempPath in stagedTempPathsToDelete) {
+      try {
+        await _storage.deleteTempDocument(tempPath);
+      } catch (_) {
+        // Do not fail a committed operation if temp cleanup fails.
+      }
+    }
+
+    return List<DocumentAttachment>.unmodifiable(savedAttachments);
   }
 
   @override
@@ -156,6 +186,120 @@ class DocumentsRepositoryImpl implements DocumentsRepository {
       return null;
     }
     return _mapRow(row, sourceType: sourceType, sourceId: sourceId);
+  }
+
+  @override
+  Future<List<DocumentAttachment>> listBySource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    TransactionContext? tx,
+  }) async {
+    if (sourceId <= 0) {
+      return const <DocumentAttachment>[];
+    }
+    final rows = await _dao.listBySource(
+      sourceType: sourceType,
+      sourceId: sourceId,
+      tx: tx,
+    );
+    return rows
+        .map((row) => _mapRow(row, sourceType: sourceType, sourceId: sourceId))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Map<int, List<DocumentAttachment>>> listBySourceIds({
+    required DocumentSourceType sourceType,
+    required List<int> sourceIds,
+    TransactionContext? tx,
+  }) async {
+    final validIds = sourceIds.where((id) => id > 0).toSet().toList();
+    if (validIds.isEmpty) {
+      return const <int, List<DocumentAttachment>>{};
+    }
+    final rows = await _dao.listBySourceIds(
+      sourceType: sourceType,
+      sourceIds: validIds,
+      tx: tx,
+    );
+    final grouped = <int, List<DocumentAttachment>>{};
+    final fkColumn = sourceType.columnName;
+    for (final row in rows) {
+      final sourceId = row[fkColumn] as int?;
+      if (sourceId == null) continue;
+      grouped
+          .putIfAbsent(sourceId, () => <DocumentAttachment>[])
+          .add(_mapRow(row, sourceType: sourceType, sourceId: sourceId));
+    }
+    return <int, List<DocumentAttachment>>{
+      for (final entry in grouped.entries)
+        entry.key: List<DocumentAttachment>.unmodifiable(entry.value),
+    };
+  }
+
+  @override
+  Future<List<String>> deleteByIdsForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<int> documentIds,
+    TransactionContext? tx,
+  }) async {
+    if (sourceId <= 0) {
+      throw const ValidationFailure(
+        message: 'معرّف العملية غير صالح.',
+        code: 'invalid_document_source_id',
+      );
+    }
+    final uniqueIds = documentIds.where((id) => id > 0).toSet().toList();
+    if (uniqueIds.isEmpty) {
+      return const <String>[];
+    }
+
+    Future<List<String>> performDelete(TransactionContext activeTx) async {
+      final rows = await _dao.findRowsByIdsForSource(
+        sourceType: sourceType,
+        sourceId: sourceId,
+        documentIds: uniqueIds,
+        tx: activeTx,
+      );
+      if (rows.isEmpty) {
+        return const <String>[];
+      }
+      final matchedIds = rows
+          .map((r) => r['id']! as int)
+          .toList(growable: false);
+      final paths = rows
+          .map((r) => r['file_path']! as String)
+          .toList(growable: false);
+      await _dao.deleteByIdsForSource(
+        sourceType: sourceType,
+        sourceId: sourceId,
+        documentIds: matchedIds,
+        tx: activeTx,
+      );
+      return List<String>.unmodifiable(paths);
+    }
+
+    if (tx != null) {
+      return performDelete(tx);
+    }
+
+    final deletedPaths = await _transactionRunner.runInTransaction(
+      performDelete,
+    );
+    await cleanupCommittedFiles(deletedPaths);
+    return deletedPaths;
+  }
+
+  @override
+  Future<void> cleanupCommittedFiles(List<String> relativePaths) async {
+    for (final relPath in relativePaths) {
+      try {
+        await _storage.deleteCommittedDocument(relPath);
+      } catch (_) {
+        // Best-effort post-commit disk cleanup.
+      }
+    }
   }
 
   @override

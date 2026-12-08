@@ -1,5 +1,6 @@
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 
@@ -27,6 +28,46 @@ class SalesDao {
       return LocalUser.defaultPrimaryUserId;
     }
     return parsed;
+  }
+
+  Future<int> getSalesWarehouseId({TransactionContext? tx}) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.query(
+      DbTables.appSettings,
+      columns: const <String>['value'],
+      where: 'key = ?',
+      whereArgs: const <Object?>[AppSettingKeys.salesWarehouseId],
+      limit: 1,
+    );
+    final rawValue = rows.isEmpty ? null : rows.single['value'] as String?;
+    final parsed = int.tryParse((rawValue ?? '').trim());
+    final candidateId = (parsed == null || parsed <= 0)
+        ? DatabaseSchemaV2.defaultWarehouseId
+        : parsed;
+
+    final warehouse = await getWarehouseById(candidateId, tx: tx);
+    if (warehouse != null && (warehouse['is_active'] as int) == 1) {
+      return candidateId;
+    }
+    return DatabaseSchemaV2.defaultWarehouseId;
+  }
+
+  Future<Map<String, Object?>?> getWarehouseById(
+    int warehouseId, {
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.query(
+      DbTables.warehouses,
+      columns: const <String>['id', 'name', 'is_default', 'is_active'],
+      where: 'id = ?',
+      whereArgs: <Object?>[warehouseId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.single;
   }
 
   Future<Map<String, Object?>?> getUserById(
@@ -112,6 +153,7 @@ class SalesDao {
 
   Future<int> insertSale({
     required String invoiceNumber,
+    required int warehouseId,
     required String occurredAtIso,
     required int createdByUserId,
     required String statusDbValue,
@@ -122,12 +164,45 @@ class SalesDao {
     final executor = await _appDatabase.executorFor(tx);
     return executor.insert(DbTables.sales, <String, Object?>{
       'invoice_number': invoiceNumber,
+      'warehouse_id': warehouseId,
       'occurred_at': occurredAtIso,
       'created_by': createdByUserId,
       'status': statusDbValue,
       'total_minor': totalMinor,
       'created_at': createdAtIso,
     });
+  }
+
+  Future<int> updateSaleHeader({
+    required int saleId,
+    required int warehouseId,
+    required String occurredAtIso,
+    required int totalMinor,
+    required TransactionContext tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.update(
+      DbTables.sales,
+      <String, Object?>{
+        'warehouse_id': warehouseId,
+        'occurred_at': occurredAtIso,
+        'total_minor': totalMinor,
+      },
+      where: "id = ? AND status = 'posted'",
+      whereArgs: <Object?>[saleId],
+    );
+  }
+
+  Future<int> deleteSaleLines(
+    int saleId, {
+    required TransactionContext tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    return executor.delete(
+      DbTables.saleLines,
+      where: 'sale_id = ?',
+      whereArgs: <Object?>[saleId],
+    );
   }
 
   Future<int> insertSaleLine({
@@ -158,6 +233,8 @@ class SalesDao {
       SELECT
         s.id,
         s.invoice_number,
+        s.warehouse_id,
+        COALESCE(w.name, 'المخزن الرئيسي') AS warehouse_name,
         s.occurred_at,
         s.created_by,
         u.display_name AS created_by_display_name,
@@ -166,6 +243,7 @@ class SalesDao {
         s.created_at
       FROM ${DbTables.sales} s
       INNER JOIN ${DbTables.users} u ON u.id = s.created_by
+      LEFT JOIN ${DbTables.warehouses} w ON w.id = s.warehouse_id
       WHERE s.id = ?
       LIMIT 1
       ''',
@@ -196,6 +274,7 @@ class SalesDao {
     String? dateStartIso,
     String? dateEndIso,
     String? statusDbValue,
+    int? warehouseId,
     int limit = 50,
     int offset = 0,
     TransactionContext? tx,
@@ -206,20 +285,24 @@ class SalesDao {
 
     final trimmedSearch = searchQuery?.trim();
     if (trimmedSearch != null && trimmedSearch.isNotEmpty) {
-      whereClauses.add('invoice_number LIKE ?');
+      whereClauses.add('s.invoice_number LIKE ?');
       whereArgs.add('%$trimmedSearch%');
     }
     if (dateStartIso != null) {
-      whereClauses.add('occurred_at >= ?');
+      whereClauses.add('s.occurred_at >= ?');
       whereArgs.add(dateStartIso);
     }
     if (dateEndIso != null) {
-      whereClauses.add('occurred_at <= ?');
+      whereClauses.add('s.occurred_at <= ?');
       whereArgs.add(dateEndIso);
     }
     if (statusDbValue != null) {
-      whereClauses.add('status = ?');
+      whereClauses.add('s.status = ?');
       whereArgs.add(statusDbValue);
+    }
+    if (warehouseId != null) {
+      whereClauses.add('s.warehouse_id = ?');
+      whereArgs.add(warehouseId);
     }
 
     final whereSql = whereClauses.isEmpty
@@ -229,16 +312,19 @@ class SalesDao {
     return executor.rawQuery(
       '''
       SELECT
-        id,
-        invoice_number,
-        occurred_at,
-        created_by,
-        status,
-        total_minor,
-        created_at
-      FROM ${DbTables.sales}
+        s.id,
+        s.invoice_number,
+        s.warehouse_id,
+        COALESCE(w.name, 'المخزن الرئيسي') AS warehouse_name,
+        s.occurred_at,
+        s.created_by,
+        s.status,
+        s.total_minor,
+        s.created_at
+      FROM ${DbTables.sales} s
+      LEFT JOIN ${DbTables.warehouses} w ON w.id = s.warehouse_id
       $whereSql
-      ORDER BY occurred_at DESC, id DESC
+      ORDER BY s.occurred_at DESC, s.id DESC
       LIMIT ? OFFSET ?
       ''',
       <Object?>[...whereArgs, limit, offset],

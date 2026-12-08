@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 
 import '../entities/daily_financial_report.dart';
@@ -8,7 +9,7 @@ import '../entities/report_type.dart';
 import '../repositories/pdf_export_gateway.dart';
 import '../repositories/reports_repository.dart';
 
-/// Generates PDF bytes for a daily report and optionally triggers sharing.
+/// Generates PDF bytes for a report and optionally triggers sharing.
 class ExportReportPdfUseCase {
   const ExportReportPdfUseCase({
     required this._repository,
@@ -18,20 +19,43 @@ class ExportReportPdfUseCase {
   final ReportsRepository _repository;
   final PdfExportGateway _pdfExportGateway;
 
-  /// Fetches the report for [date] and [type], generates PDF bytes, and shares
-  /// if [share] is true.
+  /// Fetches the report for `[date]..[toDate]` and [type], generates PDF
+  /// bytes, and shares if [share] is true.
   Future<Uint8List> call({
     required DateTime date,
+    DateTime? toDate,
+    int? warehouseId,
+    Set<int> productIds = const <int>{},
+    int? statsWarehouseId,
     required ReportType type,
     bool share = true,
   }) async {
-    final localDate = IsoDate.formatDate(date);
+    final fromLocal = IsoDate.formatDate(date);
+    final toLocal = toDate == null ? fromLocal : IsoDate.formatDate(toDate);
+    if (toLocal.compareTo(fromLocal) < 0) {
+      throw const ValidationFailure(
+        message: 'يجب أن يكون تاريخ البداية قبل أو مساوياً لتاريخ النهاية.',
+        code: 'invalid_date_range',
+      );
+    }
+
     switch (type) {
       case ReportType.dailyFinancial:
-        final report = await _repository.getDailyFinancialReport(localDate);
+        final report = await _repository.getDailyFinancialReport(
+          fromLocal,
+          toLocalDate: toLocal == fromLocal ? null : toLocal,
+          warehouseId: warehouseId,
+          productIds: productIds,
+          statsWarehouseId: statsWarehouseId,
+        );
         return exportFinancialReport(report, share: share);
       case ReportType.dailyInventory:
-        final report = await _repository.getDailyInventoryReport(localDate);
+        final report = await _repository.getDailyInventoryReport(
+          fromLocal,
+          toLocalDate: toLocal == fromLocal ? null : toLocal,
+          warehouseId: warehouseId,
+          productIds: productIds,
+        );
         return exportInventoryReport(report, share: share);
     }
   }
@@ -43,10 +67,14 @@ class ExportReportPdfUseCase {
   }) async {
     final bytes = await _pdfExportGateway.generateFinancialReportPdf(report);
     if (share) {
+      final fileDateSuffix = report.isSingleDay
+          ? report.date
+          : '${report.date}_to_${report.effectiveEndDate}';
       await _pdfExportGateway.sharePdf(
         bytes: bytes,
-        fileName: 'financial_report_${report.date}.pdf',
-        subject: '${ReportType.dailyFinancial.arabicTitle} - ${report.date}',
+        fileName: 'financial_report_$fileDateSuffix.pdf',
+        subject:
+            '${ReportType.dailyFinancial.arabicTitle} - ${report.periodLabel}',
       );
     }
     return bytes;
@@ -59,10 +87,14 @@ class ExportReportPdfUseCase {
   }) async {
     final bytes = await _pdfExportGateway.generateInventoryReportPdf(report);
     if (share) {
+      final fileDateSuffix = report.isSingleDay
+          ? report.date
+          : '${report.date}_to_${report.effectiveEndDate}';
       await _pdfExportGateway.sharePdf(
         bytes: bytes,
-        fileName: 'inventory_report_${report.date}.pdf',
-        subject: '${ReportType.dailyInventory.arabicTitle} - ${report.date}',
+        fileName: 'inventory_report_$fileDateSuffix.pdf',
+        subject:
+            '${ReportType.dailyInventory.arabicTitle} - ${report.periodLabel}',
       );
     }
     return bytes;

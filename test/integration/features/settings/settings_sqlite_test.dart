@@ -5,15 +5,21 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
 import 'package:stock_sales_management_system/features/settings/data/datasources/settings_dao.dart';
 import 'package:stock_sales_management_system/features/settings/data/repositories/settings_repository_impl.dart';
+import 'package:stock_sales_management_system/features/inventory/data/datasources/warehouses_dao.dart';
+import 'package:stock_sales_management_system/features/inventory/data/repositories/warehouses_repository_impl.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/create_user_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/delete_user_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/get_app_settings_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/set_active_user_usecase.dart';
+import 'package:stock_sales_management_system/features/settings/domain/usecases/set_central_working_date_enabled_usecase.dart';
+import 'package:stock_sales_management_system/features/settings/domain/usecases/set_operation_date_reminder_enabled_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/set_require_receipt_document_usecase.dart';
+import 'package:stock_sales_management_system/features/settings/domain/usecases/set_sales_warehouse_usecase.dart';
 import 'package:stock_sales_management_system/features/settings/domain/usecases/toggle_user_active_usecase.dart';
 
 void main() {
@@ -54,7 +60,21 @@ void main() {
       expect(initial.activeUserId, LocalUser.defaultPrimaryUserId);
       expect(initial.requireReceiptDocument, isFalse);
       expect(initial.currency, 'YER');
-      expect(initial.schemaVersion, DatabaseSchemaV1.version);
+      expect(initial.schemaVersion, DatabaseSchemaV2.version);
+      expect(initial.salesWarehouseId, 1);
+      expect(initial.enableCentralWorkingDate, isTrue);
+      expect(initial.enableOperationDateReminder, isTrue);
+
+      final warehousesRepo = WarehousesRepositoryImpl(
+        dao: WarehousesDao(appDatabase),
+      );
+      final secondWarehouse = await warehousesRepo.createWarehouse(
+        name: 'مخزن المبيعات 2',
+        createdAt: DateTime(2026, 12, 8, 9),
+      );
+      await SetSalesWarehouseUseCase(repository)(secondWarehouse.id);
+      await SetCentralWorkingDateEnabledUseCase(repository)(false);
+      await SetOperationDateReminderEnabledUseCase(repository)(false);
 
       final created = await createUser('موظف المبيعات');
       await setActiveUser(created.id);
@@ -72,6 +92,9 @@ void main() {
       final reopened = await GetAppSettingsUseCase(repository)();
       expect(reopened.activeUserId, created.id);
       expect(reopened.requireReceiptDocument, isTrue);
+      expect(reopened.salesWarehouseId, secondWarehouse.id);
+      expect(reopened.enableCentralWorkingDate, isFalse);
+      expect(reopened.enableOperationDateReminder, isFalse);
     },
   );
 

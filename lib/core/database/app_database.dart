@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../domain/transaction_runner.dart';
 import 'database_schema_v1.dart';
+import 'database_schema_v2.dart';
 
 /// Optional callback invoked inside [AppDatabase]'s upgrade transaction before
 /// any schema migration statements run.
@@ -51,9 +52,9 @@ class AppDatabase {
   AppDatabase({
     required this.databaseFactory,
     required this.databasePath,
-    this.version = DatabaseSchemaV1.version,
+    this.version = DatabaseSchemaV2.version,
     this.onBeforeUpgradeSnapshot,
-    this.onUpgrade,
+    this.onUpgrade = DatabaseSchemaV2.upgrade,
   });
 
   final DatabaseFactory databaseFactory;
@@ -130,6 +131,7 @@ class AppDatabase {
           onConfigure: _handleConfigure,
           onCreate: _handleCreate,
           onUpgrade: _handleUpgrade,
+          onOpen: _handleOpen,
         ),
       );
       _database = db;
@@ -140,7 +142,6 @@ class AppDatabase {
   }
 
   Future<void> _handleConfigure(Database db) async {
-    await db.execute('PRAGMA foreign_keys = ON;');
     if (!_isInMemoryPath(databasePath)) {
       // PRAGMA journal_mode returns a result row on SQLite, so rawQuery is
       // safer across Android SQLite API levels than execute().
@@ -148,6 +149,10 @@ class AppDatabase {
       await db.execute('PRAGMA synchronous = NORMAL;');
     }
     await db.rawQuery('PRAGMA busy_timeout = 5000;');
+  }
+
+  Future<void> _handleOpen(Database db) async {
+    await db.execute('PRAGMA foreign_keys = ON;');
   }
 
   Future<void> _handleCreate(Database db, int createdVersion) async {

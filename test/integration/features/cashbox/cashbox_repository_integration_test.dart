@@ -16,6 +16,7 @@ import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_direction.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_outflow_batch_item_input.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_status.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/documents/data/storage/document_temp_directory_provider.dart';
@@ -622,6 +623,175 @@ void main() {
       expect(ledger, hasLength(5));
       expect(ledger[1].status, CashTransactionStatus.reversed);
       expect(ledger[3].status, CashTransactionStatus.reversed);
+    });
+
+    test('supports atomic batch expenses/deposits, multi-attachments, details screen query, and chronological edit with rollback', () async {
+      final container = createContainer();
+      addTearDown(() async {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+      });
+
+      final paths = await container.read(appPathsProvider.future);
+      final postOpening = await container.read(
+        postCashOpeningBalanceUseCaseProvider.future,
+      );
+      final postExpenseBatch = await container.read(
+        postCashExpenseBatchUseCaseProvider.future,
+      );
+      final postDepositBatch = await container.read(
+        postBankDepositBatchUseCaseProvider.future,
+      );
+      final getDetails = await container.read(
+        getCashTransactionDetailsUseCaseProvider.future,
+      );
+      final updateCash = await container.read(
+        updateCashTransactionUseCaseProvider.future,
+      );
+      final getBalance = await container.read(
+        getCurrentCashBalanceUseCaseProvider.future,
+      );
+      final stageDoc = await container.read(
+        stageTemporaryDocumentUseCaseProvider.future,
+      );
+
+      final opening = await postOpening(
+        amount: const Money(10000),
+        occurredAt: DateTime(2026, 12, 4, 8, 0),
+        description: 'افتتاحي',
+      );
+
+      // Atomic batch failure rollback: total (6000 + 5000 = 11000) > 10000 -> NOTHING committed!
+      final badDraft = await stageDoc(
+        bytes: _makeJpeg(r: 100),
+        documentType: DocumentType.expenseReceipt,
+        originalFileName: 'bad_exp.jpg',
+      );
+      await expectLater(
+        postExpenseBatch(
+          occurredAt: DateTime(2026, 12, 4, 9, 0),
+          items: <CashOutflowBatchItemInput>[
+            CashOutflowBatchItemInput(
+              amount: const Money(6000),
+              description: 'مصروف 1',
+              documentDrafts: <PendingDocumentDraft>[badDraft],
+            ),
+            const CashOutflowBatchItemInput(
+              amount: Money(5000),
+              description: 'مصروف يتجاوز الرصيد',
+            ),
+          ],
+        ),
+        throwsA(isA<InsufficientCashFailure>()),
+      );
+      expect(await getBalance(), const Money(10000));
+      expect(_listPermanentDocuments(paths), isEmpty);
+
+      // Valid batch with 2 expenses and independent multi-attachments.
+      final doc1 = await stageDoc(
+        bytes: _makeJpeg(r: 40),
+        documentType: DocumentType.expenseReceipt,
+        originalFileName: 'e1_a.jpg',
+      );
+      final doc2 = await stageDoc(
+        bytes: _makeJpeg(r: 60),
+        documentType: DocumentType.expenseReceipt,
+        originalFileName: 'e1_b.jpg',
+      );
+      final doc3 = await stageDoc(
+        bytes: _makeJpeg(r: 80),
+        documentType: DocumentType.expenseReceipt,
+        originalFileName: 'e2_a.jpg',
+      );
+      final batch = await postExpenseBatch(
+        occurredAt: DateTime(2026, 12, 4, 9, 30),
+        items: <CashOutflowBatchItemInput>[
+          CashOutflowBatchItemInput(
+            amount: const Money(2500),
+            description: 'كهرباء',
+            documentDrafts: <PendingDocumentDraft>[doc1, doc2],
+          ),
+          CashOutflowBatchItemInput(
+            amount: const Money(1500),
+            description: 'مياه',
+            documentDrafts: <PendingDocumentDraft>[doc3],
+          ),
+        ],
+      );
+      expect(batch, hasLength(2));
+      expect(await getBalance(), const Money(6000));
+      expect(_listPermanentDocuments(paths), hasLength(3));
+
+      final exp1Details = await getDetails(batch.first.id);
+      expect(exp1Details!.effectiveAttachments, hasLength(2));
+      expect(exp1Details.balanceBefore, const Money(10000));
+      expect(exp1Details.balanceAfter, const Money(7500));
+
+      // Bank deposit batch leaves 1000 remaining.
+      await postDepositBatch(
+        occurredAt: DateTime(2026, 12, 4, 10, 0),
+        items: const <CashOutflowBatchItemInput>[
+          CashOutflowBatchItemInput(
+            amount: Money(3000),
+            description: 'إيداع 1',
+          ),
+          CashOutflowBatchItemInput(
+            amount: Money(2000),
+            description: 'إيداع 2',
+          ),
+        ],
+      );
+      expect(await getBalance(), const Money(1000));
+
+      // Direct edit that would drive timeline negative rolls back cleanly!
+      // Reducing opening from 10000 to 8000 drives later deposits below 0 (-1000).
+      await expectLater(
+        updateCash(
+          transactionId: opening.id,
+          amount: const Money(8000),
+          occurredAt: DateTime(2026, 12, 4, 8, 0),
+          description: 'افتتاحي معدل مرفوض',
+        ),
+        throwsA(isA<InsufficientCashFailure>()),
+      );
+      // Moving expense #1 earlier to 07:00 (before opening at 08:00!) also fails chronologically!
+      await expectLater(
+        updateCash(
+          transactionId: batch.first.id,
+          amount: const Money(2500),
+          occurredAt: DateTime(2026, 12, 4, 7, 0),
+          description: 'كهرباء قبل الافتتاحي',
+        ),
+        throwsA(isA<InsufficientCashFailure>()),
+      );
+      expect(await getBalance(), const Money(1000));
+
+      // Valid edit: change expense #1 from 2500 to 2000, remove 1 photo, add 1 photo.
+      final doc4 = await stageDoc(
+        bytes: _makeJpeg(r: 90),
+        documentType: DocumentType.expenseReceipt,
+        originalFileName: 'e1_c.jpg',
+      );
+      final removedDocId = exp1Details.effectiveAttachments.first.id;
+      final edited = await updateCash(
+        transactionId: batch.first.id,
+        amount: const Money(2000),
+        occurredAt: DateTime(2026, 12, 4, 9, 30),
+        description: 'كهرباء معدلة',
+        addedDocuments: <PendingDocumentDraft>[doc4],
+        removedDocumentIds: <int>[removedDocId],
+      );
+      expect(edited.amount, const Money(2000));
+      expect(edited.description, 'كهرباء معدلة');
+      expect(edited.effectiveAttachments, hasLength(2));
+      expect(
+        edited.effectiveAttachments.any(
+          (d) => d.originalFileName == 'e1_c.jpg',
+        ),
+        isTrue,
+      );
+      expect(await getBalance(), const Money(1500));
+      expect(_listPermanentDocuments(paths), hasLength(3));
     });
   });
 }

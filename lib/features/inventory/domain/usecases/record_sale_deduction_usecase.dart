@@ -21,6 +21,7 @@ class RecordSaleDeductionUseCase {
     required int saleId,
     required List<SaleStockDeductionLine> lines,
     DateTime? occurredAt,
+    int warehouseId = 1,
     String? description,
     required int createdByUserId,
     required TransactionContext tx,
@@ -29,6 +30,12 @@ class RecordSaleDeductionUseCase {
       throw const ValidationFailure(
         message: 'معرّف الفاتورة غير صالح.',
         code: 'invalid_sale_id',
+      );
+    }
+    if (warehouseId <= 0) {
+      throw const ValidationFailure(
+        message: 'اختر المخزن.',
+        code: 'warehouse_required',
       );
     }
     if (createdByUserId <= 0) {
@@ -57,6 +64,7 @@ class RecordSaleDeductionUseCase {
       saleId: saleId,
       lines: lines,
       occurredAt: occurredAt ?? _clock.now(),
+      warehouseId: warehouseId,
       description: (trimmedDesc == null || trimmedDesc.isEmpty)
           ? null
           : trimmedDesc,

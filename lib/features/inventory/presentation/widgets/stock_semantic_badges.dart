@@ -7,7 +7,7 @@ import '../../domain/entities/movement_direction.dart';
 import '../../domain/entities/stock_movement_type.dart';
 
 /// Semantic badge displaying [StockMovementType] with Lucide icon and Arabic
-/// text label (`رصيد افتتاحي` / `توريد` / `تصريف` / `مبيعات` / `تصحيح`).
+/// text label (`رصيد افتتاحي` / `توريد` / `تصريف` / `تحويل مخزني` / `مبيعات` / `تصحيح`).
 class StockMovementTypeBadge extends StatelessWidget {
   const StockMovementTypeBadge({required this.type, super.key});
 
@@ -32,6 +32,11 @@ class StockMovementTypeBadge extends StatelessWidget {
         tone: SemanticTone.outgoing,
       ),
       StockMovementType.sale => const SemanticBadge.sale(),
+      StockMovementType.transfer => SemanticBadge(
+        label: type.arabicLabel,
+        icon: LucideIcons.arrowLeftRight,
+        tone: SemanticTone.neutral,
+      ),
       StockMovementType.correction => SemanticBadge(
         label: type.arabicLabel,
         icon: LucideIcons.rotateCcw,

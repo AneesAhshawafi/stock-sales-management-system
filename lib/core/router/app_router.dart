@@ -10,14 +10,17 @@ import 'package:stock_sales_management_system/features/cashbox/presentation/cash
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/bank_deposit_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_expense_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_opening_screen.dart';
+import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cash_transaction_details_screen.dart';
 import 'package:stock_sales_management_system/features/cashbox/presentation/screens/cashbox_screen.dart';
 import 'package:stock_sales_management_system/features/home/presentation/screens/home_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/inventory_routes.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/inventory_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_issue_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_ledger_screen.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_movement_details_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_opening_screen.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_receipt_screen.dart';
+import 'package:stock_sales_management_system/features/inventory/presentation/screens/stock_transfer_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/products_units_routes.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/product_form_screen.dart';
 import 'package:stock_sales_management_system/features/products_units/presentation/screens/products_list_screen.dart';
@@ -206,89 +209,173 @@ GoRouter createAppRouter({
         path: InventoryRoutes.stockOpening,
         name: InventoryRoutes.stockOpeningName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const StockOpeningScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: StockOpeningScreen(editMovementId: editId),
+          );
+        },
       ),
       GoRoute(
         path: InventoryRoutes.stockReceipt,
         name: InventoryRoutes.stockReceiptName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const StockReceiptScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: StockReceiptScreen(editMovementId: editId),
+          );
+        },
       ),
       GoRoute(
         path: InventoryRoutes.stockIssue,
         name: InventoryRoutes.stockIssueName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const StockIssueScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: StockIssueScreen(editMovementId: editId),
+          );
+        },
+      ),
+      GoRoute(
+        path: InventoryRoutes.stockTransfer,
+        name: InventoryRoutes.stockTransferName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: StockTransferScreen(editMovementId: editId),
+          );
+        },
       ),
       GoRoute(
         path: InventoryRoutes.stockLedger,
         name: InventoryRoutes.stockLedgerName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const StockLedgerScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final warehouseId = int.tryParse(
+            state.uri.queryParameters['warehouseId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: StockLedgerScreen(initialWarehouseId: warehouseId),
+          );
+        },
+      ),
+      GoRoute(
+        path: InventoryRoutes.stockMovementDetailsPattern,
+        name: InventoryRoutes.stockMovementDetailsName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) {
+          final parsedId = int.tryParse(state.pathParameters['id'] ?? '') ?? -1;
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: StockMovementDetailsScreen(movementId: parsedId),
+          );
+        },
       ),
       GoRoute(
         path: CashboxRoutes.opening,
         name: CashboxRoutes.openingName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const CashOpeningScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CashOpeningScreen(editTransactionId: editId),
+          );
+        },
       ),
       GoRoute(
         path: CashboxRoutes.newExpense,
         name: CashboxRoutes.newExpenseName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const CashExpenseScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CashExpenseScreen(editTransactionId: editId),
+          );
+        },
       ),
       GoRoute(
         path: CashboxRoutes.newBankDeposit,
         name: CashboxRoutes.newBankDepositName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const BankDepositScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: BankDepositScreen(editTransactionId: editId),
+          );
+        },
+      ),
+      GoRoute(
+        path: CashboxRoutes.transactionDetailsPattern,
+        name: CashboxRoutes.transactionDetailsName,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) {
+          final parsedId = int.tryParse(state.pathParameters['id'] ?? '') ?? -1;
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CashTransactionDetailsScreen(transactionId: parsedId),
+          );
+        },
       ),
       GoRoute(
         path: SalesRoutes.newSale,
         name: SalesRoutes.newSaleName,
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => buildRtlTransitionPage<void>(
-          context: context,
-          key: state.pageKey,
-          name: state.name,
-          child: const CreateSaleScreen(),
-        ),
+        pageBuilder: (context, state) {
+          final editId = int.tryParse(
+            state.uri.queryParameters['editId'] ?? '',
+          );
+          return buildRtlTransitionPage<void>(
+            context: context,
+            key: state.pageKey,
+            name: state.name,
+            child: CreateSaleScreen(editSaleId: editId),
+          );
+        },
       ),
       GoRoute(
         path: SalesRoutes.saleDetails,

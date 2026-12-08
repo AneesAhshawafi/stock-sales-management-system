@@ -463,6 +463,8 @@ void main() {
     expect(backupResult!.documentCount, 2);
     expect(safGateway.savedBytes, isNotNull);
 
+    final firstDb = await container.read(appDatabaseProvider.future);
+    await firstDb.close();
     container.dispose();
     await Future<void>.delayed(const Duration(milliseconds: 50));
 

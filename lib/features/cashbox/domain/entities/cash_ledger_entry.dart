@@ -24,6 +24,7 @@ class CashLedgerEntry {
     required this.status,
     required this.createdAt,
     this.attachment,
+    this.attachments = const <DocumentAttachment>[],
   });
 
   final int id;
@@ -41,6 +42,21 @@ class CashLedgerEntry {
   final CashTransactionStatus status;
   final DateTime createdAt;
   final DocumentAttachment? attachment;
+  final List<DocumentAttachment> attachments;
+
+  /// Effective list of attachments for display, supporting both multi-image
+  /// lists and legacy single-attachment entries.
+  List<DocumentAttachment> get effectiveAttachments => attachments.isNotEmpty
+      ? attachments
+      : (attachment != null
+            ? <DocumentAttachment>[attachment!]
+            : const <DocumentAttachment>[]);
+
+  /// Whether this entry can be directly edited in-place from details.
+  bool get canBeEdited =>
+      status == CashTransactionStatus.posted &&
+      transactionType != CashTransactionType.correction &&
+      transactionType != CashTransactionType.sale;
 
   /// Whether this entry is a posted non-correction cashbox transaction with a
   /// positive amount that can be reversed directly or via its linked source.
@@ -74,6 +90,7 @@ class CashLedgerEntry {
     DateTime? createdAt,
     DocumentAttachment? attachment,
     bool clearAttachment = false,
+    List<DocumentAttachment>? attachments,
   }) {
     return CashLedgerEntry(
       id: id ?? this.id,
@@ -91,6 +108,7 @@ class CashLedgerEntry {
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       attachment: clearAttachment ? null : (attachment ?? this.attachment),
+      attachments: attachments ?? this.attachments,
     );
   }
 
@@ -112,7 +130,8 @@ class CashLedgerEntry {
             other.createdByDisplayName == createdByDisplayName &&
             other.status == status &&
             other.createdAt == createdAt &&
-            other.attachment == attachment);
+            other.attachment == attachment &&
+            _docListEquals(other.attachments, attachments));
   }
 
   @override
@@ -132,6 +151,7 @@ class CashLedgerEntry {
     status,
     createdAt,
     attachment,
+    Object.hashAll(attachments),
   );
 
   @override
@@ -140,4 +160,13 @@ class CashLedgerEntry {
         'direction: $direction, occurredAt: $occurredAt, amount: $amount, '
         'before: $balanceBefore, after: $balanceAfter, status: $status)';
   }
+}
+
+bool _docListEquals(List<DocumentAttachment> a, List<DocumentAttachment> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

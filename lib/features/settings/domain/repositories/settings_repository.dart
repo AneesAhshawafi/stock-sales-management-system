@@ -43,4 +43,19 @@ abstract interface class SettingsRepository {
 
   /// Sets `onboarding_completed` in `app_settings`.
   Future<void> setOnboardingCompleted(bool completed);
+
+  /// Returns `true` when [warehouseId] references an existing active warehouse.
+  Future<bool> isActiveWarehouseExists(int warehouseId);
+
+  /// Sets `sales_warehouse_id` in `app_settings`.
+  Future<void> setSalesWarehouseId(int warehouseId);
+
+  /// Sets `enable_central_working_date` in `app_settings`.
+  Future<void> setEnableCentralWorkingDate(bool enabled);
+
+  /// Sets `enable_operation_date_reminder` in `app_settings`.
+  Future<void> setEnableOperationDateReminder(bool enabled);
+
+  /// Sets `enable_low_stock_alerts` in `app_settings`.
+  Future<void> setEnableLowStockAlerts(bool enabled);
 }

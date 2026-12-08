@@ -24,6 +24,7 @@ import 'package:stock_sales_management_system/features/documents/presentation/se
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_crop_overlay.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_preview_dialog.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/widgets/multi_document_attachment_field.dart';
 
 Uint8List _syntheticPng({
   int width = 80,
@@ -65,6 +66,11 @@ class _InMemoryDocumentStorage implements DocumentStorageContract {
   @override
   Future<void> deleteTempDocument(String tempFilePath) async {
     tempFiles.remove(tempFilePath);
+  }
+
+  @override
+  Future<void> deleteCommittedDocument(String relativePath) async {
+    committedFiles.remove(relativePath);
   }
 
   @override
@@ -541,6 +547,99 @@ void main() {
         await tester.tap(find.text('معاينة'));
         await tester.pumpAndSettle();
         expect(find.byType(DocumentPreviewDialog), findsOneWidget);
+      },
+    );
+  });
+
+  group('MultiDocumentAttachmentField & Gallery Preview', () {
+    testWidgets(
+      'supports attaching multiple images, editing/removing drafts, and gallery paging',
+      (tester) async {
+        final camBytes = _syntheticPng(r: 200, g: 50, b: 50);
+        final galleryBytes = _syntheticPng(r: 40, g: 160, b: 200);
+        final picker = _FakeMediaPicker(
+          <DocumentMediaSource, PickedDocumentMedia?>{
+            DocumentMediaSource.camera: PickedDocumentMedia(
+              bytes: camBytes,
+              originalFileName: 'cam_doc.png',
+              source: DocumentMediaSource.camera,
+            ),
+            DocumentMediaSource.gallery: PickedDocumentMedia(
+              bytes: galleryBytes,
+              originalFileName: 'gal_doc.png',
+              source: DocumentMediaSource.gallery,
+            ),
+          },
+        );
+
+        var currentDrafts = const <PendingDocumentDraft>[];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              documentStorageProvider.overrideWith((ref) async => storage),
+              documentImageProcessorProvider.overrideWithValue(
+                const OfflineDocumentImageProcessor(useIsolate: false),
+              ),
+              documentMediaPickerProvider.overrideWithValue(picker),
+            ],
+            child: _wrapRtlApp(
+              StatefulBuilder(
+                builder: (context, setState) {
+                  return Scaffold(
+                    body: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: MultiDocumentAttachmentField(
+                        documentType: DocumentType.expenseReceipt,
+                        drafts: currentDrafts,
+                        onDraftsChanged: (next) =>
+                            setState(() => currentDrafts = next),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('تصوير مستند'), findsOneWidget);
+        expect(find.text('من المعرض'), findsOneWidget);
+
+        // Attach 1st image from camera.
+        await tester.tap(find.text('تصوير مستند'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('اعتماد الصورة'));
+        await tester.pumpAndSettle();
+        expect(currentDrafts, hasLength(1));
+        expect(find.text('1 صورة'), findsOneWidget);
+
+        // Attach 2nd image from gallery.
+        await tester.tap(find.text('إضافة من المعرض'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('اعتماد الصورة'));
+        await tester.pumpAndSettle();
+        expect(currentDrafts, hasLength(2));
+        expect(find.text('2 صورة'), findsOneWidget);
+
+        // Tap first thumbnail -> opens gallery dialog with page indicator & controls.
+        await tester.tap(find.byKey(const Key('draft_doc_thumbnail_0')));
+        await tester.pumpAndSettle();
+        expect(find.byType(DocumentPreviewDialog), findsOneWidget);
+        expect(find.text('1 / 2'), findsOneWidget);
+
+        await tester.tap(find.text('التالي'));
+        await tester.pumpAndSettle();
+        expect(find.text('2 / 2'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('إغلاق'));
+        await tester.pumpAndSettle();
+
+        // Delete first draft -> 1 remaining.
+        await tester.tap(find.byTooltip('حذف الصورة').first);
+        await tester.pumpAndSettle();
+        expect(currentDrafts, hasLength(1));
+        expect(find.text('1 صورة'), findsOneWidget);
       },
     );
   });

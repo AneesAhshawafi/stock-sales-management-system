@@ -143,7 +143,7 @@ void main() {
   }
 
   group('DocumentsRepository & SQLite FFI integration', () {
-    test('attaches 1 document per source, rejects 2nd attachment, and persists relative paths across DB reopen', () async {
+    test('attaches multiple documents per source, lists/deletes safely, and persists relative paths across DB reopen', () async {
       final container = createContainer();
       final paths = await container.read(appPathsProvider.future);
       final appDb = await container.read(appDatabaseProvider.future);
@@ -154,9 +154,19 @@ void main() {
       final commit = await container.read(
         commitPendingDocumentUseCaseProvider.future,
       );
+      final commitAll = await container.read(
+        commitPendingDocumentsUseCaseProvider.future,
+      );
       final getSource = await container.read(
         getSourceDocumentUseCaseProvider.future,
       );
+      final getSources = await container.read(
+        getSourceDocumentsUseCaseProvider.future,
+      );
+      final deleteDocs = await container.read(
+        deleteSourceDocumentsUseCaseProvider.future,
+      );
+      final docsRepo = await container.read(documentsRepositoryProvider.future);
       final readBytes = await container.read(
         readDocumentBytesUseCaseProvider.future,
       );
@@ -166,6 +176,7 @@ void main() {
 
       final sources = await seedSources(appDb);
       final slipBytes = _makeTestJpegBytes(r: 200, g: 30, b: 30);
+      final slip2Bytes = _makeTestJpegBytes(r: 220, g: 120, b: 30);
       final depositBytes = _makeTestJpegBytes(r: 30, g: 200, b: 30);
       final saleBytes = _makeTestJpegBytes(r: 30, g: 30, b: 200);
 
@@ -173,6 +184,11 @@ void main() {
         bytes: slipBytes,
         documentType: DocumentType.receiptSlip,
         originalFileName: 'receipt.jpg',
+      );
+      final stockDraft2 = await stage(
+        bytes: slip2Bytes,
+        documentType: DocumentType.receiptSlip,
+        originalFileName: 'receipt_2.jpg',
       );
       final cashDraft = await stage(
         bytes: depositBytes,
@@ -188,15 +204,16 @@ void main() {
       // Staging must NOT touch permanent documents/ yet.
       expect(_listPermanentDocumentFiles(paths), isEmpty);
 
-      // Commit 1 per source inside TransactionRunner.
-      final savedStock = await txRunner.runInTransaction(
-        (tx) => commit(
+      // Commit multiple attachments on stockMovement, plus attachments on cash and sale.
+      final savedStockList = await txRunner.runInTransaction(
+        (tx) => commitAll(
           sourceType: DocumentSourceType.stockMovement,
           sourceId: sources.stockMovementId,
-          draft: stockDraft,
+          drafts: <PendingDocumentDraft>[stockDraft, stockDraft2],
           tx: tx,
         ),
       );
+      final savedStock = savedStockList.first;
       final savedCash = await txRunner.runInTransaction(
         (tx) => commit(
           sourceType: DocumentSourceType.cashTransaction,
@@ -214,34 +231,64 @@ void main() {
         ),
       );
 
+      expect(savedStockList, hasLength(2));
       expect(savedStock.relativePath, startsWith('documents/2026/12/'));
       expect(savedCash.relativePath, startsWith('documents/2026/12/'));
       expect(savedSale.relativePath, startsWith('documents/2026/12/'));
-      expect(_listPermanentDocumentFiles(paths), hasLength(3));
+      expect(_listPermanentDocumentFiles(paths), hasLength(4));
       expect(File(stockDraft.tempFilePath).existsSync(), isFalse);
+      expect(File(stockDraft2.tempFilePath).existsSync(), isFalse);
 
-      // Attempt 2nd attachment on each source -> rejected cleanly with no extra files!
-      final extraDraft = await stage(
+      // Additional attachment on cashTransaction and sale succeeds without limit!
+      final extraCashDraft = await stage(
         bytes: slipBytes,
-        documentType: DocumentType.receiptSlip,
-        originalFileName: 'duplicate.jpg',
+        documentType: DocumentType.bankDepositSlip,
+        originalFileName: 'deposit_2.jpg',
       );
-      for (final pair in <(DocumentSourceType, int)>[
-        (DocumentSourceType.stockMovement, sources.stockMovementId),
-        (DocumentSourceType.cashTransaction, sources.cashTxId),
-        (DocumentSourceType.sale, sources.saleId),
-      ]) {
-        await expectLater(
-          commit(sourceType: pair.$1, sourceId: pair.$2, draft: extraDraft),
-          throwsA(isA<AttachmentLimitExceededFailure>()),
-        );
-      }
-      expect(_listPermanentDocumentFiles(paths), hasLength(3));
+      final extraSaleDraft = await stage(
+        bytes: slip2Bytes,
+        documentType: DocumentType.saleDocument,
+        originalFileName: 'invoice_2.jpg',
+      );
+      final extraCash = await commit(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceId: sources.cashTxId,
+        draft: extraCashDraft,
+      );
+      await commit(
+        sourceType: DocumentSourceType.sale,
+        sourceId: sources.saleId,
+        draft: extraSaleDraft,
+      );
+      expect(_listPermanentDocumentFiles(paths), hasLength(6));
+
+      // Verify batch listing per source IDs.
+      final batchedCash = await docsRepo.listBySourceIds(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceIds: <int>[sources.cashTxId, 9999],
+      );
+      expect(batchedCash[sources.cashTxId], hasLength(2));
+      expect(batchedCash[9999], isNull);
+
+      // Delete the extra cash attachment safely and verify file + DB cleanup.
+      await deleteDocs(
+        sourceType: DocumentSourceType.cashTransaction,
+        sourceId: sources.cashTxId,
+        documentIds: <int>[extraCash.id],
+      );
+      expect(_listPermanentDocumentFiles(paths), hasLength(5));
+      expect(
+        await getSources(
+          sourceType: DocumentSourceType.cashTransaction,
+          sourceId: sources.cashTxId,
+        ),
+        hasLength(1),
+      );
 
       // Verify stored DB paths are relative and persisted across DB close/reopen.
       final db = await appDb.database;
       final rawDocs = await db.query(DbTables.documents, orderBy: 'id ASC');
-      expect(rawDocs, hasLength(3));
+      expect(rawDocs, hasLength(5));
       for (final row in rawDocs) {
         final fp = row['file_path']! as String;
         expect(fp, startsWith('documents/2026/12/'));
@@ -270,6 +317,9 @@ void main() {
       final reopenedGet = await reopenedContainer.read(
         getSourceDocumentUseCaseProvider.future,
       );
+      final reopenedGetAll = await reopenedContainer.read(
+        getSourceDocumentsUseCaseProvider.future,
+      );
       final reopenedRead = await reopenedContainer.read(
         readDocumentBytesUseCaseProvider.future,
       );
@@ -283,6 +333,13 @@ void main() {
       );
       expect(reloadedStock, isNotNull);
       expect(reloadedStock!.relativePath, savedStock.relativePath);
+      expect(
+        await reopenedGetAll(
+          sourceType: DocumentSourceType.stockMovement,
+          sourceId: sources.stockMovementId,
+        ),
+        hasLength(2),
+      );
       expect(
         File(reopenedResolve(reloadedStock.relativePath)).existsSync(),
         isTrue,
@@ -437,6 +494,10 @@ class _FailOnCommitStorage extends LocalDocumentStorage {
   @override
   String allocateRelativeDocumentPath({DateTime? createdAt}) =>
       _delegate.allocateRelativeDocumentPath(createdAt: createdAt);
+
+  @override
+  Future<void> deleteCommittedDocument(String relativePath) =>
+      _delegate.deleteCommittedDocument(relativePath);
 
   @override
   Future<String> commitTempDocument({

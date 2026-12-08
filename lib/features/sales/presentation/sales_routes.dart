@@ -6,6 +6,7 @@ abstract final class SalesRoutes {
   static const String saleDetails = '/sales/:id';
 
   static String saleDetailsLocation(int saleId) => '/sales/$saleId';
+  static String saleEditLocation(int saleId) => '/sales/new?editId=$saleId';
 
   static const String salesName = 'sales';
   static const String newSaleName = 'sales-new';

@@ -19,12 +19,17 @@ class StockLedgerEntry {
     required this.status,
     required this.createdAt,
     required this.lines,
+    this.warehouseId = 1,
+    this.warehouseName = 'المخزن الرئيسي',
+    this.targetWarehouseId,
+    this.targetWarehouseName,
     this.description,
     this.documentNumber,
     this.saleId,
     this.reversedId,
     this.reversedByMovementId,
     this.attachment,
+    this.attachments = const <DocumentAttachment>[],
   });
 
   final int id;
@@ -41,12 +46,25 @@ class StockLedgerEntry {
   /// For `'reversed'` rows: the ID of the compensating `'correction'` movement.
   final int? reversedByMovementId;
 
+  final int warehouseId;
+  final String warehouseName;
+  final int? targetWarehouseId;
+  final String? targetWarehouseName;
   final int createdByUserId;
   final String createdByDisplayName;
   final LedgerStatus status;
   final DateTime createdAt;
   final List<StockMovementLine> lines;
   final DocumentAttachment? attachment;
+  final List<DocumentAttachment> attachments;
+
+  /// Effective list of attachments for UI rendering, supporting both
+  /// multi-attachment lists and legacy single-attachment callers.
+  List<DocumentAttachment> get effectiveAttachments => attachments.isNotEmpty
+      ? attachments
+      : (attachment != null
+            ? <DocumentAttachment>[attachment!]
+            : const <DocumentAttachment>[]);
 
   /// Sum of line quantities in this movement.
   ScaledQuantity get totalQuantity {
@@ -74,6 +92,12 @@ class StockLedgerEntry {
       movementType != StockMovementType.sale &&
       totalQuantity.isPositive;
 
+  /// Whether this movement can be directly edited from the details screen.
+  bool get canBeEdited =>
+      status == LedgerStatus.posted &&
+      movementType != StockMovementType.correction &&
+      movementType != StockMovementType.sale;
+
   StockLedgerEntry copyWith({
     int? id,
     StockMovementType? movementType,
@@ -89,6 +113,12 @@ class StockLedgerEntry {
     bool clearReversedId = false,
     int? reversedByMovementId,
     bool clearReversedByMovementId = false,
+    int? warehouseId,
+    String? warehouseName,
+    int? targetWarehouseId,
+    bool clearTargetWarehouseId = false,
+    String? targetWarehouseName,
+    bool clearTargetWarehouseName = false,
     int? createdByUserId,
     String? createdByDisplayName,
     LedgerStatus? status,
@@ -96,12 +126,21 @@ class StockLedgerEntry {
     List<StockMovementLine>? lines,
     DocumentAttachment? attachment,
     bool clearAttachment = false,
+    List<DocumentAttachment>? attachments,
   }) {
     return StockLedgerEntry(
       id: id ?? this.id,
       movementType: movementType ?? this.movementType,
       direction: direction ?? this.direction,
       occurredAt: occurredAt ?? this.occurredAt,
+      warehouseId: warehouseId ?? this.warehouseId,
+      warehouseName: warehouseName ?? this.warehouseName,
+      targetWarehouseId: clearTargetWarehouseId
+          ? null
+          : (targetWarehouseId ?? this.targetWarehouseId),
+      targetWarehouseName: clearTargetWarehouseName
+          ? null
+          : (targetWarehouseName ?? this.targetWarehouseName),
       description: clearDescription ? null : (description ?? this.description),
       documentNumber: clearDocumentNumber
           ? null
@@ -117,6 +156,7 @@ class StockLedgerEntry {
       createdAt: createdAt ?? this.createdAt,
       lines: lines ?? this.lines,
       attachment: clearAttachment ? null : (attachment ?? this.attachment),
+      attachments: attachments ?? this.attachments,
     );
   }
 
@@ -128,6 +168,10 @@ class StockLedgerEntry {
             other.movementType == movementType &&
             other.direction == direction &&
             other.occurredAt == occurredAt &&
+            other.warehouseId == warehouseId &&
+            other.warehouseName == warehouseName &&
+            other.targetWarehouseId == targetWarehouseId &&
+            other.targetWarehouseName == targetWarehouseName &&
             other.description == description &&
             other.documentNumber == documentNumber &&
             other.saleId == saleId &&
@@ -138,7 +182,8 @@ class StockLedgerEntry {
             other.status == status &&
             other.createdAt == createdAt &&
             _listEquals(other.lines, lines) &&
-            other.attachment == attachment);
+            other.attachment == attachment &&
+            _listEquals(other.attachments, attachments));
   }
 
   @override
@@ -147,6 +192,10 @@ class StockLedgerEntry {
     movementType,
     direction,
     occurredAt,
+    warehouseId,
+    warehouseName,
+    targetWarehouseId,
+    targetWarehouseName,
     description,
     documentNumber,
     saleId,
@@ -158,6 +207,7 @@ class StockLedgerEntry {
     createdAt,
     Object.hashAll(lines),
     attachment,
+    Object.hashAll(attachments),
   );
 
   @override

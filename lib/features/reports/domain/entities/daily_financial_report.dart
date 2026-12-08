@@ -4,6 +4,8 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_status.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 
+import 'report_product_balance.dart';
+
 /// Line item snapshot belonging to a sale entry in [DailyFinancialReport].
 class ReportSaleLine {
   const ReportSaleLine({
@@ -44,7 +46,7 @@ class ReportSaleLine {
   );
 }
 
-/// A single chronological financial operation for a specific local day.
+/// A single chronological financial operation for a specific local day/period.
 class DailyFinancialEntry {
   const DailyFinancialEntry({
     required this.id,
@@ -61,6 +63,7 @@ class DailyFinancialEntry {
     this.saleId,
     this.saleLines = const <ReportSaleLine>[],
     this.attachmentRelativePath,
+    this.attachmentRelativePaths = const <String>[],
   });
 
   final int id;
@@ -77,10 +80,23 @@ class DailyFinancialEntry {
   final int? saleId;
   final List<ReportSaleLine> saleLines;
   final String? attachmentRelativePath;
+  final List<String> attachmentRelativePaths;
 
-  bool get hasAttachment =>
-      attachmentRelativePath != null &&
-      attachmentRelativePath!.trim().isNotEmpty;
+  List<String> get effectiveAttachmentPaths {
+    final cleaned = attachmentRelativePaths
+        .where((path) => path.trim().isNotEmpty)
+        .toList(growable: false);
+    if (cleaned.isNotEmpty) {
+      return cleaned;
+    }
+    final single = attachmentRelativePath?.trim();
+    if (single != null && single.isNotEmpty) {
+      return <String>[single];
+    }
+    return const <String>[];
+  }
+
+  bool get hasAttachment => effectiveAttachmentPaths.isNotEmpty;
 
   @override
   bool operator ==(Object other) =>
@@ -99,7 +115,8 @@ class DailyFinancialEntry {
           other.invoiceNumber == invoiceNumber &&
           other.saleId == saleId &&
           _listEquals(other.saleLines, saleLines) &&
-          other.attachmentRelativePath == attachmentRelativePath;
+          other.attachmentRelativePath == attachmentRelativePath &&
+          _listEquals(other.attachmentRelativePaths, attachmentRelativePaths);
 
   @override
   int get hashCode => Object.hash(
@@ -117,10 +134,12 @@ class DailyFinancialEntry {
     saleId,
     Object.hashAll(saleLines),
     attachmentRelativePath,
+    Object.hashAll(attachmentRelativePaths),
   );
 }
 
-/// Daily Financial Report (`التقرير المالي اليومي`) for a single local date.
+/// Financial Report (`التقرير المالي اليومي` / period report) supporting optional
+/// `[date]..[toDate]` ranges, product filtering, and ending product stock stats.
 class DailyFinancialReport {
   const DailyFinancialReport({
     required this.date,
@@ -128,10 +147,18 @@ class DailyFinancialReport {
     required this.openingDayBalance,
     required this.entries,
     required this.closingBalance,
+    this.toDate,
+    this.warehouseName,
+    this.filteredProductIds = const <int>{},
+    this.endingProductBalances = const <ReportProductBalance>[],
   });
 
-  /// Local calendar date formatted as `YYYY-MM-DD`.
+  /// Start local calendar date formatted as `YYYY-MM-DD`.
   final String date;
+
+  /// Optional inclusive end date (`YYYY-MM-DD`). When `null` or equal to
+  /// [date], represents a single-day report.
+  final String? toDate;
 
   /// Currency code (defaults to `YER`).
   final String currency;
@@ -139,12 +166,30 @@ class DailyFinancialReport {
   /// Cashbox balance immediately before the first operation of [date].
   final Money openingDayBalance;
 
-  /// Operations for [date], ordered deterministically by `(occurred_at ASC, id ASC)`.
+  /// Operations ordered deterministically by `(occurred_at ASC, id ASC)`.
   final List<DailyFinancialEntry> entries;
 
-  /// Cashbox balance after the last operation of [date] (equals [openingDayBalance]
-  /// when [entries] is empty).
+  /// Cashbox balance after the last operation of the period.
   final Money closingBalance;
+
+  /// Optional warehouse name used for ending stock stats.
+  final String? warehouseName;
+
+  /// Selected product IDs when filtered to specific products.
+  final Set<int> filteredProductIds;
+
+  /// Remaining stock balance as of [effectiveEndDate] for products included in
+  /// or targeted by the report.
+  final List<ReportProductBalance> endingProductBalances;
+
+  String get effectiveEndDate => toDate ?? date;
+
+  bool get isSingleDay => toDate == null || toDate == date;
+
+  bool get isProductFiltered => filteredProductIds.isNotEmpty;
+
+  String get periodLabel =>
+      isSingleDay ? date : 'من $date إلى $effectiveEndDate';
 
   Money get totalIncoming {
     var sum = Money.zero;
@@ -171,18 +216,26 @@ class DailyFinancialReport {
       identical(this, other) ||
       other is DailyFinancialReport &&
           other.date == date &&
+          other.toDate == toDate &&
           other.currency == currency &&
           other.openingDayBalance == openingDayBalance &&
           _listEquals(other.entries, entries) &&
-          other.closingBalance == closingBalance;
+          other.closingBalance == closingBalance &&
+          other.warehouseName == warehouseName &&
+          _setEquals(other.filteredProductIds, filteredProductIds) &&
+          _listEquals(other.endingProductBalances, endingProductBalances);
 
   @override
   int get hashCode => Object.hash(
     date,
+    toDate,
     currency,
     openingDayBalance,
     Object.hashAll(entries),
     closingBalance,
+    warehouseName,
+    Object.hashAll(filteredProductIds),
+    Object.hashAll(endingProductBalances),
   );
 }
 
@@ -193,4 +246,10 @@ bool _listEquals<T>(List<T> a, List<T> b) {
     if (a[i] != b[i]) return false;
   }
   return true;
+}
+
+bool _setEquals<T>(Set<T> a, Set<T> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  return a.containsAll(b);
 }

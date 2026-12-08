@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
@@ -117,7 +118,25 @@ class SettingsRepositoryImpl implements SettingsRepository {
     final currency = map[AppSettingKeys.currency] ?? 'YER';
     final schemaVersion =
         int.tryParse(map[AppSettingKeys.schemaVersion] ?? '') ??
-        DatabaseSchemaV1.version;
+        DatabaseSchemaV2.version;
+    final parsedSalesWarehouseId = int.tryParse(
+      map[AppSettingKeys.salesWarehouseId] ?? '',
+    );
+    final salesWarehouseId =
+        (parsedSalesWarehouseId != null && parsedSalesWarehouseId > 0)
+        ? parsedSalesWarehouseId
+        : DatabaseSchemaV2.defaultWarehouseId;
+    final enableCentralWorkingDate =
+        (map[AppSettingKeys.enableCentralWorkingDate] ?? 'true')
+            .toLowerCase() ==
+        'true';
+    final enableOperationDateReminder =
+        (map[AppSettingKeys.enableOperationDateReminder] ?? 'true')
+            .toLowerCase() ==
+        'true';
+    final enableLowStockAlerts =
+        (map[AppSettingKeys.enableLowStockAlerts] ?? 'true').toLowerCase() ==
+        'true';
 
     DateTime? lastBackupAt;
     final rawBackupAt = map[SettingsDao.lastBackupAtKey];
@@ -136,6 +155,10 @@ class SettingsRepositoryImpl implements SettingsRepository {
       schemaVersion: schemaVersion,
       onboardingCompleted: onboardingCompleted,
       lastBackupAt: lastBackupAt,
+      salesWarehouseId: salesWarehouseId,
+      enableCentralWorkingDate: enableCentralWorkingDate,
+      enableOperationDateReminder: enableOperationDateReminder,
+      enableLowStockAlerts: enableLowStockAlerts,
     );
   }
 
@@ -160,6 +183,43 @@ class SettingsRepositoryImpl implements SettingsRepository {
     return _dao.upsertSetting(
       key: AppSettingKeys.onboardingCompleted,
       value: completed ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<bool> isActiveWarehouseExists(int warehouseId) {
+    return _dao.isActiveWarehouseExists(warehouseId);
+  }
+
+  @override
+  Future<void> setSalesWarehouseId(int warehouseId) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.salesWarehouseId,
+      value: warehouseId.toString(),
+    );
+  }
+
+  @override
+  Future<void> setEnableCentralWorkingDate(bool enabled) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.enableCentralWorkingDate,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<void> setEnableOperationDateReminder(bool enabled) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.enableOperationDateReminder,
+      value: enabled ? 'true' : 'false',
+    );
+  }
+
+  @override
+  Future<void> setEnableLowStockAlerts(bool enabled) {
+    return _dao.upsertSetting(
+      key: AppSettingKeys.enableLowStockAlerts,
+      value: enabled ? 'true' : 'false',
     );
   }
 

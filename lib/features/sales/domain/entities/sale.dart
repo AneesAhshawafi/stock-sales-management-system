@@ -13,11 +13,15 @@ class Sale {
     required this.total,
     required this.createdAt,
     this.invoiceNumber,
+    this.warehouseId = 1,
+    this.warehouseName,
     this.lines = const <SaleLine>[],
   });
 
   final int id;
   final String? invoiceNumber;
+  final int warehouseId;
+  final String? warehouseName;
   final DateTime occurredAt;
   final int createdByUserId;
   final SaleStatus status;
@@ -27,10 +31,13 @@ class Sale {
 
   bool get isPosted => status == SaleStatus.posted;
   bool get isReversed => status == SaleStatus.reversed;
+  bool get canBeEdited => isPosted;
 
   Sale copyWith({
     int? id,
     String? invoiceNumber,
+    int? warehouseId,
+    String? warehouseName,
     DateTime? occurredAt,
     int? createdByUserId,
     SaleStatus? status,
@@ -41,6 +48,8 @@ class Sale {
     return Sale(
       id: id ?? this.id,
       invoiceNumber: invoiceNumber ?? this.invoiceNumber,
+      warehouseId: warehouseId ?? this.warehouseId,
+      warehouseName: warehouseName ?? this.warehouseName,
       occurredAt: occurredAt ?? this.occurredAt,
       createdByUserId: createdByUserId ?? this.createdByUserId,
       status: status ?? this.status,
@@ -56,6 +65,8 @@ class Sale {
         (other is Sale &&
             other.id == id &&
             other.invoiceNumber == invoiceNumber &&
+            other.warehouseId == warehouseId &&
+            other.warehouseName == warehouseName &&
             other.occurredAt == occurredAt &&
             other.createdByUserId == createdByUserId &&
             other.status == status &&
@@ -68,6 +79,8 @@ class Sale {
   int get hashCode => Object.hash(
     id,
     invoiceNumber,
+    warehouseId,
+    warehouseName,
     occurredAt,
     createdByUserId,
     status,
@@ -78,8 +91,8 @@ class Sale {
 
   @override
   String toString() =>
-      'Sale(id: $id, invoiceNumber: $invoiceNumber, status: $status, '
-      'total: $total)';
+      'Sale(id: $id, invoiceNumber: $invoiceNumber, warehouseId: $warehouseId, '
+      'status: $status, total: $total)';
 }
 
 bool _listEquals<T>(List<T> a, List<T> b) {

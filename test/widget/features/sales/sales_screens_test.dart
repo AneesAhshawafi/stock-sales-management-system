@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stock_sales_management_system/core/di/inventory_providers.dart';
 import 'package:stock_sales_management_system/core/di/products_units_providers.dart';
 import 'package:stock_sales_management_system/core/di/sales_providers.dart';
+import 'package:stock_sales_management_system/core/di/settings_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
+import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/core/domain/scaled_quantity.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
+import 'package:stock_sales_management_system/core/presentation/providers/working_date_provider.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_theme.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_direction.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_ledger_entry.dart';
@@ -17,6 +21,7 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/repositories/cashbox_repository.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/record_sale_cash_entry_usecase.dart';
 import 'package:stock_sales_management_system/features/cashbox/domain/usecases/reverse_sale_cash_entry_usecase.dart';
+import 'package:stock_sales_management_system/features/cashbox/domain/usecases/update_sale_cash_entry_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_attachment.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/document_source_type.dart';
 import 'package:stock_sales_management_system/features/documents/domain/entities/pending_document_draft.dart';
@@ -24,12 +29,18 @@ import 'package:stock_sales_management_system/features/documents/domain/reposito
 import 'package:stock_sales_management_system/features/documents/domain/usecases/commit_pending_document_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/ledger_status.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/movement_direction.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/product_stock_summary.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/sale_stock_deduction_line.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/entities/warehouse.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/repositories/inventory_repository.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/repositories/warehouses_repository.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_stock_summaries_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/get_warehouses_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/record_sale_deduction_usecase.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/usecases/reverse_sale_stock_movement_usecase.dart';
+import 'package:stock_sales_management_system/features/inventory/domain/usecases/update_sale_stock_movement_usecase.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product_filter.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product_type.dart';
@@ -46,6 +57,7 @@ import 'package:stock_sales_management_system/features/sales/domain/usecases/cre
 import 'package:stock_sales_management_system/features/sales/domain/usecases/get_sale_details_usecase.dart';
 import 'package:stock_sales_management_system/features/sales/domain/usecases/get_sales_usecase.dart';
 import 'package:stock_sales_management_system/features/sales/domain/usecases/reverse_sale_usecase.dart';
+import 'package:stock_sales_management_system/features/sales/domain/usecases/update_sale_usecase.dart';
 import 'package:stock_sales_management_system/features/sales/presentation/screens/create_sale_screen.dart';
 import 'package:stock_sales_management_system/features/sales/presentation/screens/sale_details_screen.dart';
 import 'package:stock_sales_management_system/features/sales/presentation/screens/sales_list_screen.dart';
@@ -57,6 +69,15 @@ class _FixedClock implements Clock {
 
   @override
   DateTime now() => nowValue;
+}
+
+class _FixedWorkingDateNotifier extends CentralWorkingDateNotifier {
+  _FixedWorkingDateNotifier(this.initialDate);
+
+  final DateTime initialDate;
+
+  @override
+  DateTime build() => initialDate;
 }
 
 class _FakeTx implements TransactionContext {}
@@ -97,19 +118,28 @@ class _FakeSalesRepository implements SalesRepository {
   List<Sale> sales = <Sale>[];
   SaleDetails? details;
   List<SaleLineInput>? lastSubmittedLines;
+  DateTime? lastSubmittedOccurredAt;
+  int? lastSubmittedWarehouseId;
   int? lastReversedSaleId;
+  int? lastUpdatedSaleId;
 
   @override
   Future<int> resolveActiveUserId({TransactionContext? tx}) async => 1;
 
   @override
+  Future<int> resolveSalesWarehouseId({TransactionContext? tx}) async => 1;
+
+  @override
   Future<Sale> insertPostedSale({
     required DateTime occurredAt,
     required int createdByUserId,
+    int warehouseId = 1,
     required List<SaleLineInput> lines,
     required TransactionContext tx,
   }) async {
     lastSubmittedLines = lines;
+    lastSubmittedOccurredAt = occurredAt;
+    lastSubmittedWarehouseId = warehouseId;
     var total = Money.zero;
     for (final line in lines) {
       total = total + line.lineTotal;
@@ -117,6 +147,7 @@ class _FakeSalesRepository implements SalesRepository {
     return Sale(
       id: 1,
       invoiceNumber: 'INV-20261204-0001',
+      warehouseId: warehouseId,
       occurredAt: occurredAt,
       createdByUserId: createdByUserId,
       status: SaleStatus.posted,
@@ -124,6 +155,46 @@ class _FakeSalesRepository implements SalesRepository {
       createdAt: occurredAt,
     );
   }
+
+  @override
+  Future<Sale> updatePostedSale({
+    required int saleId,
+    required DateTime occurredAt,
+    int? warehouseId,
+    required List<SaleLineInput> lines,
+    required TransactionContext tx,
+  }) async {
+    lastUpdatedSaleId = saleId;
+    lastSubmittedLines = lines;
+    lastSubmittedOccurredAt = occurredAt;
+    lastSubmittedWarehouseId = warehouseId ?? 1;
+    var total = Money.zero;
+    for (final line in lines) {
+      total = total + line.lineTotal;
+    }
+    final updated = Sale(
+      id: saleId,
+      invoiceNumber: 'INV-20261204-0001',
+      warehouseId: warehouseId ?? 1,
+      occurredAt: occurredAt,
+      createdByUserId: 1,
+      status: SaleStatus.posted,
+      total: total,
+      createdAt: occurredAt,
+    );
+    return updated;
+  }
+
+  @override
+  Future<List<String>> syncSaleDocuments({
+    required int saleId,
+    List<PendingDocumentDraft> addedDocuments = const <PendingDocumentDraft>[],
+    List<int> removedDocumentIds = const <int>[],
+    required TransactionContext tx,
+  }) async => const <String>[];
+
+  @override
+  Future<void> cleanupDocumentFiles(List<String> relativePaths) async {}
 
   @override
   Future<Sale> markSaleReversed({
@@ -166,11 +237,22 @@ class _FakeSalesRepository implements SalesRepository {
 }
 
 class _FakeInventoryRepository implements InventoryRepository {
+  List<ProductStockSummary> summaries = <ProductStockSummary>[];
+
+  @override
+  Future<List<ProductStockSummary>> getStockSummaries({
+    String? searchQuery,
+    bool activeOnly = true,
+    int? warehouseId,
+    TransactionContext? tx,
+  }) async => summaries;
+
   @override
   Future<StockMovement> recordSaleDeduction({
     required int saleId,
     required List<SaleStockDeductionLine> lines,
     required DateTime occurredAt,
+    int warehouseId = 1,
     String? description,
     int? createdByUserId,
     TransactionContext? tx,
@@ -180,8 +262,31 @@ class _FakeInventoryRepository implements InventoryRepository {
       movementType: StockMovementType.sale,
       direction: MovementDirection.outDirection,
       occurredAt: occurredAt,
+      warehouseId: warehouseId,
       saleId: saleId,
       createdByUserId: createdByUserId ?? 1,
+      status: LedgerStatus.posted,
+      createdAt: occurredAt,
+    );
+  }
+
+  @override
+  Future<StockMovement> updateSaleStockMovement({
+    required int saleId,
+    required List<SaleStockDeductionLine> lines,
+    required DateTime occurredAt,
+    required int warehouseId,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    return StockMovement(
+      id: 1,
+      movementType: StockMovementType.sale,
+      direction: MovementDirection.outDirection,
+      occurredAt: occurredAt,
+      warehouseId: warehouseId,
+      saleId: saleId,
+      createdByUserId: 1,
       status: LedgerStatus.posted,
       createdAt: occurredAt,
     );
@@ -277,6 +382,54 @@ class _FakeCashboxRepository implements CashboxRepository {
   }
 
   @override
+  Future<CashLedgerEntry> updateSaleCashEntry({
+    required int saleId,
+    required Money newAmount,
+    required DateTime occurredAt,
+    String? description,
+    required TransactionContext tx,
+  }) async {
+    return CashLedgerEntry(
+      id: 1,
+      transactionType: CashTransactionType.sale,
+      direction: CashDirection.inDirection,
+      occurredAt: occurredAt,
+      amount: newAmount,
+      description: description,
+      saleId: saleId,
+      reversedId: null,
+      balanceBefore: Money.zero,
+      balanceAfter: newAmount,
+      createdByUserId: 1,
+      createdByDisplayName: 'المستخدم الرئيسي',
+      status: CashTransactionStatus.posted,
+      createdAt: occurredAt,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeWarehousesRepository implements WarehousesRepository {
+  List<Warehouse> warehouses = <Warehouse>[
+    Warehouse(
+      id: 1,
+      name: 'المخزن الرئيسي',
+      isDefault: true,
+      isActive: true,
+      createdAt: DateTime(2026, 12, 4),
+      updatedAt: DateTime(2026, 12, 4),
+    ),
+  ];
+
+  @override
+  Future<List<Warehouse>> getWarehouses({
+    bool? isActive,
+    TransactionContext? tx,
+  }) async => warehouses;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -290,11 +443,44 @@ class _FakeDocumentsRepository implements DocumentsRepository {
   }) => throw UnimplementedError();
 
   @override
+  Future<List<DocumentAttachment>> saveAllForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<PendingDocumentDraft> drafts,
+    TransactionContext? tx,
+  }) => throw UnimplementedError();
+
+  @override
   Future<DocumentAttachment?> getBySource({
     required DocumentSourceType sourceType,
     required int sourceId,
     TransactionContext? tx,
   }) async => null;
+
+  @override
+  Future<List<DocumentAttachment>> listBySource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    TransactionContext? tx,
+  }) async => const <DocumentAttachment>[];
+
+  @override
+  Future<Map<int, List<DocumentAttachment>>> listBySourceIds({
+    required DocumentSourceType sourceType,
+    required List<int> sourceIds,
+    TransactionContext? tx,
+  }) async => const <int, List<DocumentAttachment>>{};
+
+  @override
+  Future<List<String>> deleteByIdsForSource({
+    required DocumentSourceType sourceType,
+    required int sourceId,
+    required List<int> documentIds,
+    TransactionContext? tx,
+  }) async => const <String>[];
+
+  @override
+  Future<void> cleanupCommittedFiles(List<String> relativePaths) async {}
 
   @override
   String resolveAbsolutePath(String relativePath) => relativePath;
@@ -324,6 +510,7 @@ void main() {
   late _FakeInventoryRepository inventoryRepo;
   late _FakeCashboxRepository cashboxRepo;
   late _FakeDocumentsRepository documentsRepo;
+  late _FakeWarehousesRepository warehousesRepo;
   late List<Product> catalog;
 
   setUp(() {
@@ -331,6 +518,29 @@ void main() {
     inventoryRepo = _FakeInventoryRepository();
     cashboxRepo = _FakeCashboxRepository();
     documentsRepo = _FakeDocumentsRepository();
+    warehousesRepo = _FakeWarehousesRepository();
+    inventoryRepo.summaries = <ProductStockSummary>[
+      ProductStockSummary(
+        productId: 1,
+        productName: 'قهوة يمنية',
+        productType: ProductType.saleable,
+        unitName: 'كيلو',
+        currentBalance: ScaledQuantity.fromInt(7),
+        hasOpeningBalance: true,
+        isLowStock: false,
+        isActive: true,
+      ),
+      ProductStockSummary(
+        productId: 2,
+        productName: 'أكياس ورقية',
+        productType: ProductType.consumable,
+        unitName: 'حبة',
+        currentBalance: ScaledQuantity.fromInt(50),
+        hasOpeningBalance: true,
+        isLowStock: false,
+        isActive: true,
+      ),
+    ];
     catalog = <Product>[
       Product(
         id: 1,
@@ -398,6 +608,20 @@ void main() {
           clock: clock,
         ),
       ),
+      updateSaleUseCaseProvider.overrideWith(
+        (ref) async => UpdateSaleUseCase(
+          salesRepository: salesRepo,
+          transactionRunner: txRunner,
+          updateSaleStockMovementUseCase: UpdateSaleStockMovementUseCase(
+            inventoryRepo,
+            clock,
+          ),
+          updateSaleCashEntryUseCase: UpdateSaleCashEntryUseCase(
+            cashboxRepo,
+            clock,
+          ),
+        ),
+      ),
       reverseSaleUseCaseProvider.overrideWith(
         (ref) async => ReverseSaleUseCase(
           salesRepository: salesRepo,
@@ -412,6 +636,12 @@ void main() {
           ),
           clock: clock,
         ),
+      ),
+      getWarehousesUseCaseProvider.overrideWith(
+        (ref) async => GetWarehousesUseCase(warehousesRepo),
+      ),
+      getStockSummariesUseCaseProvider.overrideWith(
+        (ref) async => GetStockSummariesUseCase(inventoryRepo),
       ),
     ];
   }
@@ -591,6 +821,167 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(salesRepo.lastReversedSaleId, 1);
+      },
+    );
+
+    testWidgets(
+      'SalesListScreen displays linked warehouse badge and available saleable quantities strip',
+      (tester) async {
+        warehousesRepo.warehouses = <Warehouse>[
+          Warehouse(
+            id: 2,
+            name: 'فرع عدن',
+            isDefault: false,
+            isActive: true,
+            createdAt: fixedNow,
+            updatedAt: fixedNow,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          _wrapTestApp(const SalesListScreen(), <dynamic>[
+            ...buildOverrides(),
+            salesWarehouseIdProvider.overrideWith((ref) async => 2),
+          ]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('المخزن المرتبط: فرع عدن'), findsOneWidget);
+        expect(
+          find.byKey(const Key('sales_available_quantities_strip')),
+          findsOneWidget,
+        );
+        expect(find.text('قهوة يمنية • 7 كيلو'), findsOneWidget);
+        // Consumable product is excluded from sales available quantities strip.
+        expect(find.textContaining('أكياس ورقية'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'CreateSaleScreen uses centralWorkingDateProvider and displays remaining warehouse stock per line',
+      (tester) async {
+        final centralDate = DateTime(2026, 12, 10);
+        warehousesRepo.warehouses = <Warehouse>[
+          Warehouse(
+            id: 2,
+            name: 'فرع عدن',
+            isDefault: false,
+            isActive: true,
+            createdAt: fixedNow,
+            updatedAt: fixedNow,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          _wrapTestApp(const CreateSaleScreen(), <dynamic>[
+            ...buildOverrides(),
+            salesWarehouseIdProvider.overrideWith((ref) async => 2),
+            centralWorkingDateProvider.overrideWith(
+              () => _FixedWorkingDateNotifier(centralDate),
+            ),
+            enableOperationDateReminderProvider.overrideWith(
+              (ref) async => true,
+            ),
+          ]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining(IsoDate.formatDate(centralDate)),
+          findsWidgets,
+        );
+        expect(find.text('مخزن البيع: فرع عدن'), findsOneWidget);
+
+        await tester.tap(find.byType(DropdownButtonFormField<int>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('قهوة يمنية').last);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('المتوفر في فرع عدن: 7 كيلو'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('المتبقي بعد البيع: 6 كيلو'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'SaleDetailsScreen shows warehouse and navigates to CreateSaleScreen edit mode to save changes',
+      (tester) async {
+        warehousesRepo.warehouses = <Warehouse>[
+          Warehouse(
+            id: 2,
+            name: 'فرع عدن',
+            isDefault: false,
+            isActive: true,
+            createdAt: fixedNow,
+            updatedAt: fixedNow,
+          ),
+        ];
+
+        salesRepo.details = SaleDetails(
+          sale: Sale(
+            id: 1,
+            invoiceNumber: 'INV-20261204-0001',
+            warehouseId: 2,
+            warehouseName: 'فرع عدن',
+            occurredAt: fixedNow,
+            createdByUserId: 1,
+            status: SaleStatus.posted,
+            total: const Money(6000),
+            createdAt: fixedNow,
+          ),
+          lines: <SaleLine>[
+            SaleLine(
+              id: 1,
+              saleId: 1,
+              productId: 1,
+              quantity: ScaledQuantity.fromInt(2),
+              unitPrice: const Money(3000),
+              lineTotal: const Money(6000),
+              productName: 'قهوة يمنية',
+              unitName: 'كيلو',
+            ),
+          ],
+          warehouseName: 'فرع عدن',
+          createdByDisplayName: 'أحمد علي',
+        );
+
+        await tester.pumpWidget(
+          _wrapTestApp(const SaleDetailsScreen(saleId: 1), <dynamic>[
+            ...buildOverrides(),
+            enableOperationDateReminderProvider.overrideWith(
+              (ref) async => true,
+            ),
+          ]),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('فرع عدن'), findsOneWidget);
+        expect(find.text('تعديل الفاتورة'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('تعديل الفاتورة'));
+        await tester.tap(find.text('تعديل الفاتورة'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('تعديل فاتورة بيع'), findsOneWidget);
+        expect(find.text('حفظ التعديلات'), findsOneWidget);
+
+        // In edit mode for warehouse 2, effective available = 7 + 2 = 9.
+        expect(
+          find.textContaining('المتوفر في فرع عدن: 9 كيلو'),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(find.text('حفظ التعديلات'));
+        await tester.tap(find.text('حفظ التعديلات'));
+        await tester.pumpAndSettle();
+
+        expect(salesRepo.lastUpdatedSaleId, 1);
+        expect(salesRepo.lastSubmittedWarehouseId, 2);
       },
     );
   });

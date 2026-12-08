@@ -12,11 +12,13 @@ class GetStockSummariesUseCase {
   Future<List<ProductStockSummary>> call({
     String? searchQuery,
     bool activeOnly = true,
+    int? warehouseId,
     TransactionContext? tx,
   }) {
     return _repository.getStockSummaries(
       searchQuery: searchQuery?.trim(),
       activeOnly: activeOnly,
+      warehouseId: warehouseId,
       tx: tx,
     );
   }
