@@ -548,7 +548,10 @@ void main() {
     expect(finRange.openingDayBalance, const Money(1000));
     expect(finRange.closingBalance, const Money(8500));
     expect(finRange.entries.length, 2);
-    expect(finRange.entries.first.description, 'سكر (2 كيس)، شاي (1 كيس)');
+    expect(
+      finRange.entries.first.description,
+      'سكر (2 كيس بسعر 3,000 ر.ي)، شاي (1 كيس بسعر 2,000 ر.ي)',
+    );
 
     final sugarEndStats = finRange.endingProductBalances.firstWhere(
       (b) => b.productId == sugarId,
@@ -565,7 +568,10 @@ void main() {
     );
     expect(finSugarOnly.entries.length, 1);
     expect(finSugarOnly.entries.single.amount, const Money(6000));
-    expect(finSugarOnly.entries.single.description, 'سكر (2 كيس)');
+    expect(
+      finSugarOnly.entries.single.description,
+      'سكر (2 كيس بسعر 3,000 ر.ي)',
+    );
     expect(finSugarOnly.endingProductBalances.length, 1);
     expect(finSugarOnly.endingProductBalances.single.productId, sugarId);
 

@@ -28,7 +28,9 @@
 
 ## 3. المسارات والتنقل (Routes & Navigation)
 - **`AppRoutes.reports` (`/reports`):** يفتح `ReportsScreen` في التبويب الخامس بالشريط السفلي.
-- **`ReportPdfPreviewScreen`:** شاشة معاينة PDF داخل التطبيق (`PdfPreview` من `package:printing`) مغلفة بـ `InteractiveViewer` (تكبير باللمس والتحريك بين `0.75x` و`4.0x` مع أزرار شريط التكبير `pdf_zoom_out_button`, `pdf_zoom_reset_button`, `pdf_zoom_in_button`) وبمفتاح `ValueKey` فريد يعتمد على العنوان وبصمة البايتات لمنع بقاء الصفحات القديمة عند تغيير التواريخ؛ تُدفع عبر `Navigator.push` وتغطى بـ `AsyncOperationOverlay` عند المشاركة.
+- **`ReportPdfPreviewScreen`:** شاشة معاينة PDF داخل التطبيق: تُرسم صفحات الـ PDF مرة واحدة عبر `Printing.raster` (قابلة للحقن عبر `pageRasterizer` في الاختبارات) وتُعرض في `InteractiveViewer(constrained: false)` واحد لضمان السحب لأعلى الملف وأسفله عند التكبير (`0.75x`–`4.0x` مع أزرار `pdf_zoom_out_button`, `pdf_zoom_reset_button`, `pdf_zoom_in_button`)؛ تُدفع عبر `Navigator.push` وتغطى بـ `AsyncOperationOverlay` عند المشاركة.
+- **مرفقات كبيرة الحجم:** `PdfReportGenerator._downscaleIfNeeded` يعيد ترميز أي صورة أكبر من 300KB إلى JPEG (أكبر ضلع 1400px، جودة 80) داخل `Isolate.run` قبل تضمينها في الـ PDF.
+- **افتراضي مخزن تقرير المخزون:** ما دام `useDefaultInventoryWarehouse == true` يستخدم تقرير المخزون `Warehouse.defaultWarehouseId` (المخزن الرئيسي) بدل «جميع المخازن» حتى يختار المستخدم نطاقاً صريحاً.
 
 ---
 
@@ -38,7 +40,7 @@
 - **`ReportType`:** `dailyFinancial` (`'التقرير المالي اليومي'`), `dailyInventory` (`'تقرير حركة المخزون اليومي'`).
 - **`ReportProductBalance`:** `{int productId, String productName, String unitName, ScaledQuantity remainingBalance, int? warehouseId, String? warehouseName}` (الرصيد المتبقي حتى نهاية `effectiveEndDate`).
 - **`DailyFinancialReport`:** `{date, toDate?, currency, openingDayBalance, entries, closingBalance, warehouseName?, filteredProductIds, endingProductBalances}` + `periodLabel`, `effectiveEndDate`, `isSingleDay`, `isProductFiltered`, `totalIncoming`, `totalOutgoing`.
-  - كل `DailyFinancialEntry`: `{id, occurredAt, transactionType, direction, status, description, amount, balanceBefore, balanceAfter, operatorName, invoiceNumber?, saleId?, saleLines, attachmentRelativePath?, attachmentRelativePaths}` مع `effectiveAttachmentPaths`. عند `transactionType == CashTransactionType.sale` وتوفر `saleLines` يُصاغ `description` بصيغة المنتجات وكمياتها مثل `"دجاج كبير (50 حبة)، دجاج وسط (30 حبة)"` بدلاً من نص الفاتورة العام.
+  - كل `DailyFinancialEntry`: `{id, occurredAt, transactionType, direction, status, description, amount, balanceBefore, balanceAfter, operatorName, invoiceNumber?, saleId?, saleLines, attachmentRelativePath?, attachmentRelativePaths}` مع `effectiveAttachmentPaths`. عند `transactionType == CashTransactionType.sale` وتوفر `saleLines` يُصاغ `description` مجمّعاً حسب (المنتج، سعر الوحدة) مثل `"دجاج وسط (50 حبة بسعر 5,000 ر.ي)، دجاج وسط (60 حبة بسعر 4,000 ر.ي)"` مع جمع الكميات لنفس السعر.
 - **`DailyInventoryReport`:** `{date, toDate?, warehouseName?, filteredProductIds, endingProductBalances, entries}` + `periodLabel`, `effectiveEndDate`.
   - كل `DailyInventoryEntry`: يدعم التحويلات بين المخازن باتجاهها الفعلي للمخزن المحدد (`in` عند كونه وجهة، و`out` عند كونه مصدراً) وجميع المرفقات `effectiveAttachmentPaths`؛ وعند `movementType == StockMovementType.transfer` يُذيّل `description` تلقائياً بـ `" • مع <operatorName>"`.
   - **ملاحظة التجميع:** حركات غير المبيعات (`opening`, `receipt`, `issue`, `transfer`, `correction`) تبقى أسطراً فردية بـ `movementId`، أما حركات `'sale'` فتُجمع لكل `(productId, createdByUserId)`.

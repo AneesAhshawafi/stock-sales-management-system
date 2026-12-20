@@ -19,12 +19,17 @@ class ReportPdfPreviewScreen extends StatefulWidget {
     required this.title,
     required this.pdfBytes,
     required this.onShare,
+    this.pageRasterizer,
     super.key,
   });
 
   final String title;
   final Uint8List pdfBytes;
   final Future<void> Function() onShare;
+
+  /// Overrides PDF page rasterization (used by tests, where the native
+  /// printing plugin is unavailable). Defaults to [Printing.raster].
+  final Future<List<Uint8List>> Function(Uint8List pdfBytes)? pageRasterizer;
 
   @override
   State<ReportPdfPreviewScreen> createState() => _ReportPdfPreviewScreenState();
@@ -39,11 +44,87 @@ class _ReportPdfPreviewScreenState extends State<ReportPdfPreviewScreen> {
       TransformationController();
   double _currentScale = 1.0;
   bool _isSharing = false;
+  List<Uint8List>? _pages;
+  bool _loadFailed = false;
 
   @override
   void initState() {
     super.initState();
     _transformationController.addListener(_onTransformChanged);
+    _loadPages();
+  }
+
+  /// Rasterizes the PDF once into page images shown inside a single
+  /// [InteractiveViewer], so pinch-zoom and drag-pan always reach the top and
+  /// bottom of the document (no nested scroll view competing for gestures).
+  Future<void> _loadPages() async {
+    try {
+      final pages = <Uint8List>[];
+      final custom = widget.pageRasterizer;
+      if (custom != null) {
+        pages.addAll(await custom(widget.pdfBytes));
+      } else {
+        await for (final raster in Printing.raster(widget.pdfBytes, dpi: 120)) {
+          pages.add(await raster.toPng());
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _pages = pages;
+        _loadFailed = pages.isEmpty;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _pages = const <Uint8List>[];
+        _loadFailed = true;
+      });
+    }
+  }
+
+  Widget _buildPagesViewer() {
+    final pages = _pages;
+    if (pages == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_loadFailed) {
+      return const Center(child: Text('تعذر عرض معاينة التقرير.'));
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return InteractiveViewer(
+          key: const Key('pdf_preview_interactive_viewer'),
+          transformationController: _transformationController,
+          minScale: _minScale,
+          maxScale: _maxScale,
+          constrained: false,
+          boundaryMargin: const EdgeInsets.all(24),
+          child: SizedBox(
+            width: constraints.maxWidth,
+            child: Column(
+              children: <Widget>[
+                for (final page in pages)
+                  Container(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.card,
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Image.memory(
+                      page,
+                      fit: BoxFit.fitWidth,
+                      width: double.infinity,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -114,11 +195,6 @@ class _ReportPdfPreviewScreenState extends State<ReportPdfPreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final previewSignature =
-        '${widget.title}_${widget.pdfBytes.length}_'
-        '${Object.hashAll(widget.pdfBytes.take(64))}_'
-        '${Object.hashAll(widget.pdfBytes.reversed.take(64))}';
-
     return AsyncOperationOverlay(
       isBusy: _isSharing,
       busyLabel: 'جاري مشاركة التقرير...',
@@ -189,33 +265,7 @@ class _ReportPdfPreviewScreenState extends State<ReportPdfPreviewScreen> {
                     ],
                   ),
                 ),
-                Expanded(
-                  child: InteractiveViewer(
-                    key: const Key('pdf_preview_interactive_viewer'),
-                    transformationController: _transformationController,
-                    minScale: _minScale,
-                    maxScale: _maxScale,
-                    scaleEnabled: true,
-                    panEnabled: _currentScale > 1.02,
-                    boundaryMargin: const EdgeInsets.all(80),
-                    child: PdfPreview(
-                      key: ValueKey<String>(previewSignature),
-                      pdfFileName: '${widget.title}.pdf',
-                      build: (_) async => widget.pdfBytes,
-                      useActions: false,
-                      canChangeOrientation: false,
-                      canChangePageFormat: false,
-                      canDebug: false,
-                      pdfPreviewPageDecoration: BoxDecoration(
-                        color: AppColors.card,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      loadingWidget: const Center(
-                        child: CircularProgressIndicator(),
-                      ),
-                    ),
-                  ),
-                ),
+                Expanded(child: _buildPagesViewer()),
                 SafeArea(
                   top: false,
                   child: Container(

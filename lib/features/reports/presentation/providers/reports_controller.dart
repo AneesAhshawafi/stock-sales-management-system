@@ -270,17 +270,22 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
         final useCase = await ref.read(
           getDailyInventoryReportUseCaseProvider.future,
         );
+        // Until the user picks a scope explicitly, the inventory report
+        // defaults to the main warehouse instead of "all warehouses".
+        final inventoryWarehouseId = filter.useDefaultInventoryWarehouse
+            ? Warehouse.defaultWarehouseId
+            : filter.warehouseId;
         final report = await useCase(
           filter.fromDate,
           toDate: filter.toDate,
-          warehouseId: filter.warehouseId,
+          warehouseId: inventoryWarehouseId,
           productIds: filter.productIds,
         );
         return ReportsViewState(
           fromDate: filter.fromDate,
           toDate: filter.toDate,
           selectedType: filter.selectedType,
-          warehouseId: filter.warehouseId,
+          warehouseId: inventoryWarehouseId,
           statsWarehouseId: statsWarehouseId,
           productIds: filter.productIds,
           inventoryReport: report,

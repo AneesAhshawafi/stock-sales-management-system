@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
@@ -73,9 +75,44 @@ class PdfReportGenerator {
     }
   }
 
-  pw.MemoryImage? _tryDecodeImage(Uint8List bytes) {
+  /// Attachments larger than this are re-encoded before being embedded.
+  static const int _maxRawAttachmentBytes = 300 * 1024;
+  static const int _maxAttachmentSidePx = 1400;
+
+  /// Down-scales big photos off the UI isolate so huge camera images never
+  /// exhaust memory or block report preview/export. Falls back to the original
+  /// bytes when decoding fails.
+  static Future<Uint8List> _downscaleIfNeeded(Uint8List bytes) async {
+    if (bytes.length <= _maxRawAttachmentBytes) return bytes;
     try {
-      return pw.MemoryImage(bytes);
+      return await Isolate.run(() {
+        final decoded = img.decodeImage(bytes);
+        if (decoded == null) return bytes;
+        final longest = decoded.width > decoded.height
+            ? decoded.width
+            : decoded.height;
+        final resized = longest > _maxAttachmentSidePx
+            ? img.copyResize(
+                decoded,
+                width: decoded.width >= decoded.height
+                    ? _maxAttachmentSidePx
+                    : null,
+                height: decoded.height > decoded.width
+                    ? _maxAttachmentSidePx
+                    : null,
+                interpolation: img.Interpolation.average,
+              )
+            : decoded;
+        return Uint8List.fromList(img.encodeJpg(resized, quality: 80));
+      });
+    } catch (_) {
+      return bytes;
+    }
+  }
+
+  Future<pw.MemoryImage?> _tryDecodeImage(Uint8List bytes) async {
+    try {
+      return pw.MemoryImage(await _downscaleIfNeeded(bytes));
     } catch (_) {
       return null;
     }
@@ -94,7 +131,7 @@ class PdfReportGenerator {
       for (var j = 0; j < paths.length; j++) {
         final bytes = await _loadAttachmentBytes(paths[j]);
         if (bytes != null && bytes.isNotEmpty) {
-          final image = _tryDecodeImage(bytes);
+          final image = await _tryDecodeImage(bytes);
           if (image != null) {
             final suffix = paths.length > 1 ? ' (${j + 1})' : '';
             attachments.add(
@@ -177,7 +214,7 @@ class PdfReportGenerator {
       for (var j = 0; j < paths.length; j++) {
         final bytes = await _loadAttachmentBytes(paths[j]);
         if (bytes != null && bytes.isNotEmpty) {
-          final image = _tryDecodeImage(bytes);
+          final image = await _tryDecodeImage(bytes);
           if (image != null) {
             final suffix = paths.length > 1 ? ' (${j + 1})' : '';
             attachments.add(

@@ -145,9 +145,13 @@ class ReportsScreen extends ConsumerWidget {
           ? inventoryDefaultWarehouseId
           : null;
     } else {
-      effectiveDropdownWarehouseId =
-          warehouses.any((w) => w.id == filter.warehouseId)
-          ? filter.warehouseId
+      final requestedId =
+          filter.useDefaultInventoryWarehouse &&
+              filter.selectedType == ReportType.dailyInventory
+          ? Warehouse.defaultWarehouseId
+          : filter.warehouseId;
+      effectiveDropdownWarehouseId = warehouses.any((w) => w.id == requestedId)
+          ? requestedId
           : null;
     }
 

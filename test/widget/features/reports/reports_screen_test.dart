@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -34,6 +35,10 @@ import 'package:stock_sales_management_system/features/reports/domain/repositori
 import 'package:stock_sales_management_system/features/reports/presentation/providers/reports_controller.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/report_pdf_preview_screen.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
+
+final Uint8List _tinyPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+);
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);
@@ -360,10 +365,12 @@ void main() {
             title: 'معاينة التقرير',
             pdfBytes: Uint8List.fromList(<int>[0x25, 0x50, 0x44, 0x46]),
             onShare: () async {},
+            pageRasterizer: (_) async => <Uint8List>[_tinyPng],
           ),
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byType(InteractiveViewer), findsOneWidget);
       expect(find.text('100%'), findsOneWidget);

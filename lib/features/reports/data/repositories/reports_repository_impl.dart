@@ -131,11 +131,24 @@ class ReportsRepositoryImpl implements ReportsRepository {
       final rawDescription = (row['description'] as String?)?.trim();
       final String description;
       if (type == CashTransactionType.sale && matchingSaleLines.isNotEmpty) {
-        description = matchingSaleLines
-            .map((line) {
+        // Group sold lines by (product, unit price) so that the same product
+        // sold at different prices appears once per price with summed quantity.
+        final grouped = <String, ({ReportSaleLine first, int scaled})>{};
+        for (final line in matchingSaleLines) {
+          final key = '${line.productId}|${line.unitPrice.minorAmount}';
+          final existing = grouped[key];
+          grouped[key] = (
+            first: existing?.first ?? line,
+            scaled: (existing?.scaled ?? 0) + line.quantity.scaledValue,
+          );
+        }
+        description = grouped.values
+            .map((group) {
+              final line = group.first;
               final unit = line.unitName.trim();
               final unitSuffix = unit.isEmpty ? '' : ' $unit';
-              return '${line.productName} (${line.quantity.toDisplayString()}$unitSuffix)';
+              final qty = ScaledQuantity(group.scaled).toDisplayString();
+              return '${line.productName} ($qty$unitSuffix بسعر ${line.unitPrice.format()})';
             })
             .join('، ');
       } else if (rawDescription != null && rawDescription.isNotEmpty) {
