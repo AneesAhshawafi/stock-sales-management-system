@@ -187,19 +187,19 @@ class PdfReportGenerator {
           ),
           pw.SizedBox(height: 12),
           _buildFinancialSummaryRow(report),
-          pw.SizedBox(height: 14),
-          if (report.entries.isEmpty)
-            _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذه الفترة.')
-          else
-            _buildFinancialTable(report),
           if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
-            pw.SizedBox(height: 16),
+            pw.SizedBox(height: 14),
             ..._buildEndingStockBalancesSection(
               report.endingProductBalances,
               endDate: report.effectiveEndDate,
               warehouseName: report.warehouseName,
             ),
           ],
+          pw.SizedBox(height: 14),
+          if (report.entries.isEmpty)
+            _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذه الفترة.')
+          else
+            _buildFinancialTable(report),
           if (attachments.isNotEmpty) ...<pw.Widget>[
             pw.SizedBox(height: 18),
             ..._buildAttachmentsAppendix(attachments),
@@ -262,19 +262,19 @@ class PdfReportGenerator {
             date: report.periodLabel,
             subtitle: subtitleParts.join(' • '),
           ),
-          pw.SizedBox(height: 14),
-          if (report.entries.isEmpty)
-            _buildEmptyBox('لا توجد حركات مخزون مسجلة لهذه الفترة.')
-          else
-            _buildInventoryTable(report),
           if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
-            pw.SizedBox(height: 16),
+            pw.SizedBox(height: 14),
             ..._buildEndingStockBalancesSection(
               report.endingProductBalances,
               endDate: report.effectiveEndDate,
               warehouseName: report.warehouseName,
             ),
           ],
+          pw.SizedBox(height: 14),
+          if (report.entries.isEmpty)
+            _buildEmptyBox('لا توجد حركات مخزون مسجلة لهذه الفترة.')
+          else
+            _buildInventoryTable(report),
           if (attachments.isNotEmpty) ...<pw.Widget>[
             pw.SizedBox(height: 18),
             ..._buildAttachmentsAppendix(attachments),

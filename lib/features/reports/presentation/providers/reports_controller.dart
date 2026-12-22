@@ -152,13 +152,16 @@ final reportsWarehousesProvider = FutureProvider<List<Warehouse>>((ref) async {
   return getWarehouses(isActive: true);
 }, retry: _noRetry);
 
-/// Loads active products for the report product multi-select filter.
+/// Loads active main (non-variant) products for the report product multi-select
+/// filter. Stock balances are tracked on main products, and filtering by a main
+/// product also matches sales of its variants.
 final reportsFilterProductsProvider = FutureProvider<List<Product>>((
   ref,
 ) async {
   ref.watch(catalogVersionProvider);
   final getProducts = await ref.watch(getProductsUseCaseProvider.future);
-  return getProducts(const ProductFilter(isActive: true));
+  final products = await getProducts(const ProductFilter(isActive: true));
+  return products.where((p) => !p.isVariant).toList(growable: false);
 }, retry: _noRetry);
 
 /// UI state for [ReportsScreen] holding the active filter, loaded report

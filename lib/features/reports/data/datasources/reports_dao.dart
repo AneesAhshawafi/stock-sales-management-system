@@ -209,6 +209,7 @@ class ReportsDao {
       SELECT
         sl.sale_id,
         sl.product_id,
+        COALESCE(p.parent_product_id, p.id) AS stock_product_id,
         p.name AS product_name,
         u.name AS unit_name,
         sl.quantity,
@@ -245,7 +246,9 @@ class ReportsDao {
     if (productIds.isNotEmpty) {
       final list = productIds.toList(growable: false);
       final placeholders = List<String>.filled(list.length, '?').join(', ');
-      extraClauses.write(' AND l.product_id IN ($placeholders)');
+      extraClauses.write(
+        ' AND COALESCE(p.parent_product_id, l.product_id) IN ($placeholders)',
+      );
       args.addAll(list);
     }
 
@@ -303,7 +306,9 @@ class ReportsDao {
     if (productIds.isNotEmpty) {
       final list = productIds.toList(growable: false);
       final placeholders = List<String>.filled(list.length, '?').join(', ');
-      extraClauses.write(' AND l.product_id IN ($placeholders)');
+      extraClauses.write(
+        ' AND COALESCE(p.parent_product_id, l.product_id) IN ($placeholders)',
+      );
       args.addAll(list);
     }
 
@@ -315,7 +320,7 @@ class ReportsDao {
         m.created_by,
         usr.display_name AS operator_name,
         SUM(l.quantity) AS total_quantity,
-        MIN(m.occurred_at) AS first_occurred_at
+        MAX(m.occurred_at) AS latest_occurred_at
       FROM ${DbTables.stockMovements} m
       INNER JOIN ${DbTables.stockMovementLines} l ON l.movement_id = m.id
       INNER JOIN ${DbTables.products} p ON p.id = l.product_id

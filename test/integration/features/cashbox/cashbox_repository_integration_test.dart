@@ -232,10 +232,11 @@ void main() {
 
         final ledger = await getLedger();
         expect(ledger, hasLength(2));
-        expect(ledger[0].transactionType, CashTransactionType.opening);
-        expect(ledger[0].amount, Money.zero);
-        expect(ledger[1].transactionType, CashTransactionType.sale);
-        expect(ledger[1].amount, const Money(7500));
+        // Newest-first display order (occurred_at DESC, id DESC).
+        expect(ledger[0].transactionType, CashTransactionType.sale);
+        expect(ledger[0].amount, const Money(7500));
+        expect(ledger[1].transactionType, CashTransactionType.opening);
+        expect(ledger[1].amount, Money.zero);
       },
     );
 
@@ -372,36 +373,39 @@ void main() {
       );
 
       final ledger = await getLedger();
+      // Returned newest-first (occurred_at DESC, id DESC) while preserving exact
+      // chronological balanceBefore / balanceAfter computed in ASC order.
       expect(ledger.map((e) => e.id).toList(), <int>[
-        opening.id,
-        sameTimeExpense.id,
-        backdatedDeposit.id,
-        noonExpense.id,
         saleEntry.id,
+        noonExpense.id,
+        backdatedDeposit.id,
+        sameTimeExpense.id,
+        opening.id,
       ]);
 
-      expect(ledger[0].balanceBefore, Money.zero);
-      expect(ledger[0].balanceAfter, const Money(10000));
+      expect(ledger[0].balanceBefore, const Money(4000));
+      expect(ledger[0].balanceAfter, const Money(9000));
 
-      expect(ledger[1].balanceBefore, const Money(10000));
-      expect(ledger[1].balanceAfter, const Money(9000));
+      expect(ledger[1].balanceBefore, const Money(7000));
+      expect(ledger[1].balanceAfter, const Money(4000));
 
       expect(ledger[2].balanceBefore, const Money(9000));
       expect(ledger[2].balanceAfter, const Money(7000));
 
-      expect(ledger[3].balanceBefore, const Money(7000));
-      expect(ledger[3].balanceAfter, const Money(4000));
+      expect(ledger[3].balanceBefore, const Money(10000));
+      expect(ledger[3].balanceAfter, const Money(9000));
 
-      expect(ledger[4].balanceBefore, const Money(4000));
-      expect(ledger[4].balanceAfter, const Money(9000));
+      expect(ledger[4].balanceBefore, Money.zero);
+      expect(ledger[4].balanceAfter, const Money(10000));
 
-      // Filtered query by type still preserves exact chronological before/after!
+      // Filtered query by type still preserves exact chronological before/after
+      // and orders newest-first!
       final expensesOnly = await getLedger(type: CashTransactionType.expense);
       expect(expensesOnly, hasLength(2));
-      expect(expensesOnly[0].balanceBefore, const Money(10000));
-      expect(expensesOnly[0].balanceAfter, const Money(9000));
-      expect(expensesOnly[1].balanceBefore, const Money(7000));
-      expect(expensesOnly[1].balanceAfter, const Money(4000));
+      expect(expensesOnly[0].balanceBefore, const Money(7000));
+      expect(expensesOnly[0].balanceAfter, const Money(4000));
+      expect(expensesOnly[1].balanceBefore, const Money(10000));
+      expect(expensesOnly[1].balanceAfter, const Money(9000));
     });
 
     test('commits bank deposit slip inside transaction and rolls back safely on failure', () async {
@@ -485,7 +489,7 @@ void main() {
       expect(await getBalance(), const Money(10000));
 
       final ledger = await getLedger();
-      expect(ledger[1].attachment, equals(posted.attachment));
+      expect(ledger[0].attachment, equals(posted.attachment));
     });
 
     test('validates reversals against negative balance, updates status without deleting, and uses active_user_id', () async {

@@ -317,6 +317,25 @@ void main() {
           ScaledQuantity.fromInt(10),
         );
 
+        // Filtering Financial Report by parent product `دجاج` matches sales of
+        // its variants (`دجاج وسط`, `دجاج كبير`) and returns parent balance (10).
+        final filteredByParent = await reportsRepo.getDailyFinancialReport(
+          '2026-12-20',
+          productIds: <int>{chicken.id},
+          statsWarehouseId: 1,
+        );
+        expect(filteredByParent.entries, hasLength(1));
+        expect(filteredByParent.entries.single.saleId, sale.id);
+        expect(filteredByParent.entries.single.saleLines, hasLength(3));
+        expect(
+          filteredByParent.endingProductBalances.single.productId,
+          chicken.id,
+        );
+        expect(
+          filteredByParent.endingProductBalances.single.remainingBalance,
+          ScaledQuantity.fromInt(10),
+        );
+
         // Editing the sale adjusts parent `دجاج` stock atomically.
         await updateSale(
           saleId: sale.id,

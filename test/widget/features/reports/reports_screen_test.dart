@@ -195,6 +195,19 @@ class _FakeProductsRepository implements ProductsRepository {
       createdAt: DateTime(2026, 12, 4),
       updatedAt: DateTime(2026, 12, 4),
     ),
+    Product(
+      id: 2,
+      name: 'سكر فرعي',
+      productType: ProductType.saleable,
+      unitId: 1,
+      unitName: 'كيس',
+      sellingPrice: const Money(2600),
+      parentProductId: 1,
+      parentProductName: 'سكر',
+      isActive: true,
+      createdAt: DateTime(2026, 12, 4),
+      updatedAt: DateTime(2026, 12, 4),
+    ),
   ];
 
   @override
@@ -317,7 +330,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Scroll to ending stock statistics colored cards on Financial report.
+      // Ending stock statistics colored cards appear ABOVE the entries list.
       final listScrollable = find.byType(Scrollable).first;
       await tester.scrollUntilVisible(
         find.byKey(const Key('reports_ending_stock_stats_card')),
@@ -325,19 +338,40 @@ void main() {
         scrollable: listScrollable,
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('reports_ending_stock_stats_card')),
-        findsOneWidget,
+      final endingCardFinder = find.byKey(
+        const Key('reports_ending_stock_stats_card'),
       );
+      expect(endingCardFinder, findsOneWidget);
       expect(
         find.byKey(const Key('reports_ending_balance_card_1')),
         findsOneWidget,
       );
       expect(find.text('8 كيس'), findsOneWidget);
 
-      // Change date range and product filter via controller, then bump versions.
+      await tester.scrollUntilVisible(
+        find.text('مبيعات (INV-20261204-0001)'),
+        150,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      if (endingCardFinder.evaluate().isNotEmpty) {
+        expect(
+          tester.getTopLeft(endingCardFinder).dy,
+          lessThan(
+            tester.getTopLeft(find.text('مبيعات (INV-20261204-0001)')).dy,
+          ),
+        );
+      }
+
+      // Product filter provider exposes only main products (excludes variants).
       final element = tester.element(find.byType(ReportsScreen));
       final container = ProviderScope.containerOf(element);
+      final filterProducts = await container.read(
+        reportsFilterProductsProvider.future,
+      );
+      expect(filterProducts.map((p) => p.name).toList(), <String>['سكر']);
+
+      // Change date range and product filter via controller, then bump versions.
       await container
           .read(reportsControllerProvider.notifier)
           .setDateRange(DateTime(2026, 12, 1), DateTime(2026, 12, 3));

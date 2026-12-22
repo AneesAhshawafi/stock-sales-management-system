@@ -73,7 +73,10 @@ class ReportsRepositoryImpl implements ReportsRepository {
     for (final row in rawSaleLines) {
       final saleId = row['sale_id'] as int;
       final pId = row['product_id'] as int;
-      if (isProductFiltered && !productIds.contains(pId)) {
+      final stockProductId = (row['stock_product_id'] as int?) ?? pId;
+      if (isProductFiltered &&
+          !productIds.contains(pId) &&
+          !productIds.contains(stockProductId)) {
         continue;
       }
       linesBySaleId
@@ -92,7 +95,6 @@ class ReportsRepositoryImpl implements ReportsRepository {
 
     var runningBalance = openingBalance;
     final entries = <DailyFinancialEntry>[];
-    final reportedProductIds = <int>{};
 
     for (final row in rawEntries) {
       final id = row['id'] as int;
@@ -110,10 +112,6 @@ class ReportsRepositoryImpl implements ReportsRepository {
 
       if (isProductFiltered && (saleId == null || matchingSaleLines.isEmpty)) {
         continue;
-      }
-
-      for (final line in matchingSaleLines) {
-        reportedProductIds.add(line.productId);
       }
 
       final Money amount;
@@ -198,13 +196,13 @@ class ReportsRepositoryImpl implements ReportsRepository {
       effectiveStatsWarehouseId,
       tx: tx,
     );
-    final statsTargetProducts = isProductFiltered
-        ? productIds
-        : reportedProductIds;
+    // When unfiltered ("الكل"), pass empty productIds so ending stock stats
+    // include ALL active main saleable products in the selected warehouse
+    // rather than only products sold during the period.
     final endingRows = await _dao.queryEndingStockBalancesAsOf(
       endInclusive: endInclusive,
       warehouseId: effectiveStatsWarehouseId,
-      targetProductIds: statsTargetProducts,
+      targetProductIds: productIds,
       tx: tx,
     );
     final endingBalances = endingRows
@@ -228,7 +226,8 @@ class ReportsRepositoryImpl implements ReportsRepository {
       toDate: formattedTo == formattedFrom ? null : formattedTo,
       currency: currency,
       openingDayBalance: openingBalance,
-      entries: List<DailyFinancialEntry>.unmodifiable(entries),
+      // Present newest entries first while preserving chronological running balances.
+      entries: List<DailyFinancialEntry>.unmodifiable(entries.reversed),
       closingBalance: runningBalance,
       warehouseName: statsWarehouseName,
       filteredProductIds: Set<int>.unmodifiable(productIds),
@@ -277,12 +276,10 @@ class ReportsRepositoryImpl implements ReportsRepository {
     );
 
     final entries = <DailyInventoryEntry>[];
-    final reportedProductIds = <int>{};
 
     for (final row in nonSaleRows) {
       final movementId = row['movement_id'] as int;
       final productId = row['product_id'] as int;
-      reportedProductIds.add(productId);
 
       final movementType = StockMovementType.fromDbValue(
         row['movement_type'] as String,
@@ -357,15 +354,14 @@ class ReportsRepositoryImpl implements ReportsRepository {
 
     for (final row in aggregatedSaleRows) {
       final productId = row['product_id'] as int;
-      reportedProductIds.add(productId);
       final operatorName = row['operator_name'] as String;
-      final firstOccurredAt = row['first_occurred_at'] as String?;
+      final latestOccurredAt = row['latest_occurred_at'] as String?;
       entries.add(
         DailyInventoryEntry(
           movementId: null,
-          occurredAt: firstOccurredAt == null
+          occurredAt: latestOccurredAt == null
               ? null
-              : IsoDate.parseTimestamp(firstOccurredAt),
+              : IsoDate.parseTimestamp(latestOccurredAt),
           productId: productId,
           productName: row['product_name'] as String,
           unitName: row['unit_name'] as String,
@@ -380,17 +376,35 @@ class ReportsRepositoryImpl implements ReportsRepository {
       );
     }
 
+    // Order inventory entries newest-first (occurredAt DESC, movementId DESC).
+    entries.sort((a, b) {
+      final aTime = a.occurredAt;
+      final bTime = b.occurredAt;
+      if (aTime != null && bTime != null) {
+        final timeCmp = bTime.compareTo(aTime);
+        if (timeCmp != 0) return timeCmp;
+      } else if (aTime != null) {
+        return -1;
+      } else if (bTime != null) {
+        return 1;
+      }
+      final aId = a.movementId ?? -1;
+      final bId = b.movementId ?? -1;
+      final idCmp = bId.compareTo(aId);
+      if (idCmp != 0) return idCmp;
+      return a.productName.compareTo(b.productName);
+    });
+
     final scopedWarehouseName = await _dao.getWarehouseName(
       warehouseId,
       tx: tx,
     );
-    final statsTargets = productIds.isNotEmpty
-        ? productIds
-        : reportedProductIds;
+    // When unfiltered ("الكل"), pass empty productIds so ending stock stats
+    // include ALL active main products in the selected warehouse.
     final endingRows = await _dao.queryEndingStockBalancesAsOf(
       endInclusive: endInclusive,
       warehouseId: warehouseId,
-      targetProductIds: statsTargets,
+      targetProductIds: productIds,
       includeConsumablesWhenUnfiltered: true,
       tx: tx,
     );

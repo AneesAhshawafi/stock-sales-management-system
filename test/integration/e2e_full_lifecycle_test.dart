@@ -425,10 +425,11 @@ void main() {
     expect(financialReport.openingDayBalance, Money.zero);
     expect(financialReport.closingBalance, const Money(17000));
     expect(financialReport.entries, hasLength(5));
-    expect(financialReport.entries.first.balanceBefore, Money.zero);
-    expect(financialReport.entries.first.balanceAfter, const Money(10000));
-    expect(financialReport.entries.last.balanceBefore, const Money(12000));
-    expect(financialReport.entries.last.balanceAfter, const Money(17000));
+    // Returned newest-first while preserving exact chronological balances.
+    expect(financialReport.entries.first.balanceBefore, const Money(12000));
+    expect(financialReport.entries.first.balanceAfter, const Money(17000));
+    expect(financialReport.entries.last.balanceBefore, Money.zero);
+    expect(financialReport.entries.last.balanceAfter, const Money(10000));
     expect(financialReport.entries.where((e) => e.hasAttachment), hasLength(1));
 
     final inventoryReport = await getInventoryReport(reportDate);

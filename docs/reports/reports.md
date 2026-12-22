@@ -1,6 +1,6 @@
 # توثيق فيتشر التقارير وتصدير PDF (`reports`)
 
-> **النطاق:** استخراج التقرير المالي وتقرير حركة المخزون ليوم واحد أو لفترة محددة (`fromDate`–`toDate`)، التصفية حسب منتجات معينة والمخزن، عرض **إحصائيات الباقي من كل منتج حتى `toDate`** في نهاية التقرير، معاينة PDF مستقرة عند تغيير التواريخ، وتوليد ومشاركة ملفات PDF عربية أوفلاين بخط `Cairo` وملحق صور المستندات المتعددة.
+> **النطاق:** استخراج التقرير المالي وتقرير حركة المخزون ليوم واحد أو لفترة محددة (`fromDate`–`toDate`) مرتبةً الأحدث أولاً، التصفية حسب المنتجات الرئيسية والمخزن، عرض **إحصائيات الباقي من كل منتج رئيسي حتى `toDate`** في أعلى التقرير، معاينة PDF مستقرة عند تغيير التواريخ، وتوليد ومشاركة ملفات PDF عربية أوفلاين بخط `Cairo` وملحق صور المستندات المتعددة.
 
 ---
 
@@ -40,9 +40,9 @@
 - **`ReportType`:** `dailyFinancial` (`'التقرير المالي اليومي'`), `dailyInventory` (`'تقرير حركة المخزون اليومي'`).
 - **`ReportProductBalance`:** `{int productId, String productName, String unitName, ScaledQuantity remainingBalance, int? warehouseId, String? warehouseName}` (الرصيد المتبقي حتى نهاية `effectiveEndDate`).
 - **`DailyFinancialReport`:** `{date, toDate?, currency, openingDayBalance, entries, closingBalance, warehouseName?, filteredProductIds, endingProductBalances}` + `periodLabel`, `effectiveEndDate`, `isSingleDay`, `isProductFiltered`, `totalIncoming`, `totalOutgoing`.
-  - كل `DailyFinancialEntry`: `{id, occurredAt, transactionType, direction, status, description, amount, balanceBefore, balanceAfter, operatorName, invoiceNumber?, saleId?, saleLines, attachmentRelativePath?, attachmentRelativePaths}` مع `effectiveAttachmentPaths`. عند `transactionType == CashTransactionType.sale` وتوفر `saleLines` يُصاغ `description` مجمّعاً حسب (المنتج، سعر الوحدة) مثل `"دجاج وسط (50 حبة بسعر 5,000 ر.ي)، دجاج وسط (60 حبة بسعر 4,000 ر.ي)"` مع جمع الكميات لنفس السعر.
+  - كل `DailyFinancialEntry`: `{id, occurredAt, transactionType, direction, status, description, amount, balanceBefore, balanceAfter, operatorName, invoiceNumber?, saleId?, saleLines, attachmentRelativePath?, attachmentRelativePaths}` مع `effectiveAttachmentPaths`. تُحسب الأرصدة التراكمية بترتيب تصاعدي زمنياً ثم تُرجَع `entries` مرتبةً **الأحدث أولاً**. وعند تصفية التقرير بمنتجات رئيسية تطابق سطور المبيعات كلاً من المنتج الرئيسي وجميع أصنافه الفرعية عبر `COALESCE(p.parent_product_id, p.id)`. وعند `transactionType == CashTransactionType.sale` وتوفر `saleLines` يُصاغ `description` مجمّعاً حسب (المنتج، سعر الوحدة) مثل `"دجاج وسط (50 حبة بسعر 5,000 ر.ي)، دجاج وسط (60 حبة بسعر 4,000 ر.ي)"` مع جمع الكميات لنفس السعر.
 - **`DailyInventoryReport`:** `{date, toDate?, warehouseName?, filteredProductIds, endingProductBalances, entries}` + `periodLabel`, `effectiveEndDate`.
-  - كل `DailyInventoryEntry`: يدعم التحويلات بين المخازن باتجاهها الفعلي للمخزن المحدد (`in` عند كونه وجهة، و`out` عند كونه مصدراً) وجميع المرفقات `effectiveAttachmentPaths`؛ وعند `movementType == StockMovementType.transfer` يُذيّل `description` تلقائياً بـ `" • مع <operatorName>"`.
+  - كل `DailyInventoryEntry`: يدعم التحويلات بين المخازن باتجاهها الفعلي للمخزن المحدد (`in` عند كونه وجهة، و`out` عند كونه مصدراً) وجميع المرفقات `effectiveAttachmentPaths`؛ وعند `movementType == StockMovementType.transfer` يُذيّل `description` تلقائياً بـ `" • مع <operatorName>"`. وتُرتّب `entries` **الأحدث أولاً** (`occurredAt DESC, movementId DESC`).
   - **ملاحظة التجميع:** حركات غير المبيعات (`opening`, `receipt`, `issue`, `transfer`, `correction`) تبقى أسطراً فردية بـ `movementId`، أما حركات `'sale'` فتُجمع لكل `(productId, createdByUserId)`.
 
 ### 4.2 حالات الاستخدام والعقود
@@ -74,7 +74,7 @@
   5. `الاتجاه` (`وارد`/`صادر`)
   6. `الوصف`
 - **تحسين تجربة الفلاتر في `ReportsScreen`:** بطاقة الإعدادات مقسّمة إلى 3 خطوات (نوع التقرير، الفترة الزمنية مع اختصارات `اليوم`/`أمس`/`آخر 7 أيام`/`هذا الشهر` وإظهار التاريخ الفعلي دائماً، المخزن والمنتجات عبر `ChoiceChip`s عندما `<= 4` مخازن وقائمة منسدلة بمفتاح `ValueKey` متغيّر عند `> 4` مخازن مع نص يوضح دور المخزن وتمييز لوني تحذيري عند اختيار غير المخزن الرئيسي)، وسطر تأكيد نطاق التصدير فوق أزرار PDF، وشريط `_ActiveReportScopeBanner` ثابت فوق النتائج مع زر `إعادة ضبط`.
-- **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` في PDF و`_EndingStockBalancesCard` في التطبيق):** يعرض بطاقات ملوّنة واضحة بدلاً من جدول (`أحمر` عند النفاد `<= 0`، `كهرماني` للرصيد المنخفض `<= 5`، `زمردي/تركوازي` للمتوفر `> 5`) محسوبة زمنياً حتى نهاية `toDate` مع استبعاد الأصناف الفرعية عند عدم الفلترة وحلّ معرّف أي صنف فرعي مفلتر/مباع إلى `parent_product_id` لعرض الرصيد الحقيقي للمنتج الأب.
+- **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` في PDF و`_EndingStockBalancesCard` في التطبيق):** يظهر في **أعلى التقرير** (مباشرة بعد بطاقة الملخص وقبل قائمة/جدول الحركات) ويعرض بطاقات ملوّنة واضحة (`أحمر` عند النفاد `<= 0`، `كهرماني` للرصيد المنخفض `<= 5`، `زمردي/تركوازي` للمتوفر `> 5`) محسوبة زمنياً حتى نهاية `toDate`. عند اختيار «الكل» (`productIds.isEmpty`) تُعرض أرصدة **جميع الأصناف الرئيسية النشطة** في المخزن المحدد (الأصناف القابلة للبيع في التقرير المالي، وجميع الأصناف الرئيسية بما فيها المستهلكات في تقرير المخزون) حتى لو لم تتحرك خلال الفترة، مع استبعاد الأصناف الفرعية من قائمة الفلترة `reportsFilterProductsProvider` ومن بطاقات الباقي.
 - **ملحق المستندات (`_buildAttachmentsAppendix`):** يحمّل كافة صور `effectiveAttachmentPaths` لعمليات الفترة مع حماية فك ترميز الصور (`_tryDecodeImage`) لتجنب تعطل PDF بسبب أي ملف تالف.
 
 ---

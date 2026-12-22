@@ -558,7 +558,7 @@ class _ReportControlsCard extends StatelessWidget {
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     filter.selectedType == ReportType.dailyFinancial
-                        ? 'القيود المالية عامة؛ اختيار المخزن يخص بطاقات الباقي أسفل التقرير فقط.'
+                        ? 'القيود المالية عامة؛ اختيار المخزن يخص بطاقات الباقي أعلى التقرير فقط.'
                         : 'تُعرض حركات وأرصدة ($effectiveWarehouseName) فقط.',
                     style: AppTypography.bodySmall.copyWith(
                       color: isNonDefaultWarehouse
@@ -1064,6 +1064,14 @@ class _FinancialReportPreview extends StatelessWidget {
             ],
           ),
         ),
+        if (data.endingProductBalances.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          _EndingStockBalancesCard(
+            endDate: data.effectiveEndDate,
+            warehouseName: data.warehouseName,
+            balances: data.endingProductBalances,
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         if (data.entries.isEmpty)
           const EmptyStateView(
@@ -1079,14 +1087,6 @@ class _FinancialReportPreview extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
           ],
-        if (data.endingProductBalances.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          _EndingStockBalancesCard(
-            endDate: data.effectiveEndDate,
-            warehouseName: data.warehouseName,
-            balances: data.endingProductBalances,
-          ),
-        ],
       ],
     );
   }
@@ -1217,6 +1217,14 @@ class _InventoryReportPreview extends StatelessWidget {
             ],
           ),
         ),
+        if (data.endingProductBalances.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          _EndingStockBalancesCard(
+            endDate: data.effectiveEndDate,
+            warehouseName: data.warehouseName,
+            balances: data.endingProductBalances,
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         if (data.entries.isEmpty)
           const EmptyStateView(
@@ -1229,14 +1237,6 @@ class _InventoryReportPreview extends StatelessWidget {
             _InventoryEntryCard(entry: entry),
             const SizedBox(height: AppSpacing.sm),
           ],
-        if (data.endingProductBalances.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          _EndingStockBalancesCard(
-            endDate: data.effectiveEndDate,
-            warehouseName: data.warehouseName,
-            balances: data.endingProductBalances,
-          ),
-        ],
       ],
     );
   }
