@@ -1,8 +1,10 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
+
+import '../screens/in_app_camera_capture_screen.dart';
 
 /// Supported offline capture/selection sources for document attachments.
 enum DocumentMediaSource { camera, gallery }
@@ -24,14 +26,18 @@ class PickedDocumentMedia {
 /// Presentation-layer abstraction over camera/gallery image selection so
 /// tests can inject synthetic image bytes cleanly without platform channels.
 abstract interface class DocumentMediaPicker {
-  Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source);
-
-  /// Recovers a captured photo when Android terminates and recreates the
-  /// host Activity while the external camera app is open.
-  Future<PickedDocumentMedia?> retrieveLostDocument();
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  });
 }
 
-/// Default [DocumentMediaPicker] backed by `package:image_picker`.
+/// Default [DocumentMediaPicker]:
+/// - Uses the official in-app [InAppCameraCaptureScreen] (`package:camera` /
+///   Android CameraX) for [DocumentMediaSource.camera] whenever [context] is
+///   available, so Android never leaves `MainActivity` or destroys form state.
+/// - Uses `package:image_picker` for [DocumentMediaSource.gallery] (or as a
+///   fallback when no [BuildContext] is provided).
 class ImagePickerDocumentMediaPicker implements DocumentMediaPicker {
   ImagePickerDocumentMediaPicker({ImagePicker? imagePicker})
     : _imagePicker = imagePicker ?? ImagePicker();
@@ -42,7 +48,16 @@ class ImagePickerDocumentMediaPicker implements DocumentMediaPicker {
   static const int _pickImageQuality = 88;
 
   @override
-  Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source) async {
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  }) async {
+    if (source == DocumentMediaSource.camera &&
+        context != null &&
+        context.mounted) {
+      return InAppCameraCaptureScreen.open(context);
+    }
+
     final pickerSource = switch (source) {
       DocumentMediaSource.camera => ImageSource.camera,
       DocumentMediaSource.gallery => ImageSource.gallery,
@@ -82,34 +97,6 @@ class ImagePickerDocumentMediaPicker implements DocumentMediaPicker {
       throw DocumentStorageFailure(cause: error);
     } catch (error) {
       throw DocumentStorageFailure(cause: error);
-    }
-  }
-
-  @override
-  Future<PickedDocumentMedia?> retrieveLostDocument() async {
-    if (defaultTargetPlatform != TargetPlatform.android) {
-      return null;
-    }
-    try {
-      final response = await _imagePicker.retrieveLostData();
-      if (response.isEmpty || response.file == null) {
-        return null;
-      }
-      final file = response.file!;
-      final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) {
-        return null;
-      }
-      final resolvedName = file.name.trim().isNotEmpty
-          ? file.name.trim()
-          : p.basename(file.path);
-      return PickedDocumentMedia(
-        bytes: bytes,
-        originalFileName: resolvedName.isEmpty ? 'document.jpg' : resolvedName,
-        source: DocumentMediaSource.camera,
-      );
-    } catch (_) {
-      return null;
     }
   }
 }

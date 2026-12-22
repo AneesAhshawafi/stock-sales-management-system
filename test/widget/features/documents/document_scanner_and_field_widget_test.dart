@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -21,8 +21,8 @@ import 'package:stock_sales_management_system/features/documents/domain/usecases
 import 'package:stock_sales_management_system/features/documents/domain/usecases/read_document_bytes_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/stage_temporary_document_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/screens/document_scanner_editor_screen.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/screens/in_app_camera_capture_screen.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/services/document_media_picker.dart';
-import 'package:stock_sales_management_system/features/documents/presentation/services/pending_camera_recovery_store.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_crop_overlay.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_preview_dialog.dart';
@@ -105,13 +105,13 @@ class _FakeMediaPicker implements DocumentMediaPicker {
   final List<DocumentMediaSource> calls = <DocumentMediaSource>[];
 
   @override
-  Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source) async {
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  }) async {
     calls.add(source);
     return responses[source];
   }
-
-  @override
-  Future<PickedDocumentMedia?> retrieveLostDocument() async => null;
 }
 
 class _RecordingProcessor implements DocumentImageProcessor {
@@ -648,117 +648,56 @@ void main() {
       },
     );
 
-    test('PendingCameraRecoveryStore saves, consumes fresh entries, ignores expired ones, and clears', () async {
-      final tempDir = await Directory.systemTemp.createTemp(
-        'ssms_cam_recovery_',
-      );
-      addTearDown(() async {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
-      Future<Directory> dirProvider() async => tempDir;
-      final t0 = DateTime(2026, 12, 22, 10, 0);
+    testWidgets(
+      'InAppCameraCaptureScreen displays clear Arabic error and retry/close actions when no camera is available',
+      (tester) async {
+        var attempts = 0;
+        await tester.pumpWidget(
+          _wrapRtlApp(
+            InAppCameraCaptureScreen(
+              camerasLoader: () async {
+                attempts++;
+                return const [];
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      await PendingCameraRecoveryStore.save(
-        route: '/stock/receipt',
-        documentType: DocumentType.receiptSlip,
-        directoryProvider: dirProvider,
-        now: t0,
-      );
-      final consumed = await PendingCameraRecoveryStore.consumeIfFresh(
-        directoryProvider: dirProvider,
-        now: t0.add(const Duration(minutes: 2)),
-      );
-      expect(consumed, isNotNull);
-      expect(consumed!.route, '/stock/receipt');
-      expect(consumed.documentType, DocumentType.receiptSlip);
+        expect(attempts, 1);
+        expect(
+          find.text('لا توجد كاميرا متاحة على هذا الجهاز.'),
+          findsOneWidget,
+        );
 
-      // Second consume returns null because file was deleted.
-      expect(
-        await PendingCameraRecoveryStore.consumeIfFresh(
-          directoryProvider: dirProvider,
-          now: t0.add(const Duration(minutes: 3)),
-        ),
-        isNull,
-      );
-
-      // Expired entry is ignored.
-      await PendingCameraRecoveryStore.save(
-        route: '/stock/receipt',
-        documentType: DocumentType.receiptSlip,
-        directoryProvider: dirProvider,
-        now: t0,
-      );
-      expect(
-        await PendingCameraRecoveryStore.consumeIfFresh(
-          maxAge: const Duration(minutes: 15),
-          directoryProvider: dirProvider,
-          now: t0.add(const Duration(minutes: 20)),
-        ),
-        isNull,
-      );
-
-      // Clear removes saved entry.
-      await PendingCameraRecoveryStore.save(
-        route: '/stock/receipt',
-        documentType: DocumentType.receiptSlip,
-        directoryProvider: dirProvider,
-        now: t0,
-      );
-      await PendingCameraRecoveryStore.clear(directoryProvider: dirProvider);
-      expect(
-        await PendingCameraRecoveryStore.consumeIfFresh(
-          directoryProvider: dirProvider,
-          now: t0.add(const Duration(minutes: 1)),
-        ),
-        isNull,
-      );
-    });
+        await tester.tap(find.text('إعادة المحاولة'));
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+      },
+    );
 
     testWidgets(
-      'MultiDocumentAttachmentField consumes recoveredCameraCaptureProvider matching documentType on mount',
+      'MultiDocumentAttachmentField ignores concurrent camera taps while a capture is already in progress',
       (tester) async {
+        final completer = Completer<PickedDocumentMedia?>();
+        final slowPicker = _PendingMediaPicker(completer.future);
         final storage = _InMemoryDocumentStorage();
-        final sampleBytes = _syntheticPng();
-        final currentDrafts = <PendingDocumentDraft>[];
-
-        final container = ProviderContainer(
-          overrides: [
-            documentStorageProvider.overrideWith((ref) async => storage),
-            documentImageProcessorProvider.overrideWithValue(
-              const OfflineDocumentImageProcessor(useIsolate: false),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        container
-            .read(recoveredCameraCaptureProvider.notifier)
-            .setCapture(
-              RecoveredCameraCapture(
-                documentType: DocumentType.receiptSlip,
-                media: PickedDocumentMedia(
-                  bytes: sampleBytes,
-                  originalFileName: 'recovered.jpg',
-                  source: DocumentMediaSource.camera,
-                ),
-              ),
-            );
 
         await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
+          ProviderScope(
+            overrides: [
+              documentStorageProvider.overrideWith((ref) async => storage),
+              documentImageProcessorProvider.overrideWithValue(
+                const OfflineDocumentImageProcessor(useIsolate: false),
+              ),
+              documentMediaPickerProvider.overrideWithValue(slowPicker),
+            ],
             child: _wrapRtlApp(
               Scaffold(
                 body: MultiDocumentAttachmentField(
-                  documentType: DocumentType.receiptSlip,
-                  drafts: currentDrafts,
-                  onDraftsChanged: (next) {
-                    currentDrafts
-                      ..clear()
-                      ..addAll(next);
-                  },
+                  documentType: DocumentType.issuePermit,
+                  drafts: const <PendingDocumentDraft>[],
+                  onDraftsChanged: (_) {},
                 ),
               ),
             ),
@@ -766,15 +705,33 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Provider cleared and scanner opened automatically with recovered photo.
-        expect(container.read(recoveredCameraCaptureProvider), isNull);
-        expect(find.text('اعتماد الصورة'), findsOneWidget);
+        // Tap twice before first capture completes -> picker called only once.
+        await tester.tap(find.text('تصوير مستند'));
+        await tester.pump();
+        await tester.tap(find.text('تصوير مستند'), warnIfMissed: false);
+        await tester.pump();
 
-        await tester.tap(find.text('اعتماد الصورة'));
+        expect(slowPicker.callCount, 1);
+
+        completer.complete(null);
         await tester.pumpAndSettle();
-        expect(currentDrafts, hasLength(1));
-        expect(currentDrafts.single.originalFileName, 'recovered.jpg');
       },
     );
   });
+}
+
+class _PendingMediaPicker implements DocumentMediaPicker {
+  _PendingMediaPicker(this._future);
+
+  final Future<PickedDocumentMedia?> _future;
+  int callCount = 0;
+
+  @override
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  }) {
+    callCount++;
+    return _future;
+  }
 }

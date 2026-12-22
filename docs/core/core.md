@@ -13,7 +13,7 @@
 - **بوابة الترحيب لأول تشغيل (`lib/app/app.dart`):**
   - يراقب `_StockSalesAppView` مزود `onboardingCompletedProvider` (إلا عند تمرير `router` مخصص في اختبارات الـ Widget).
   - يعرض `WelcomeOnboardingScreen` **فقط** عندما يكون `onboardingAsync.value == false` (وليس عند `AsyncLoading` أو `AsyncError`؛ وذلك حتى تمر اختبارات الدخان والشاشة التي لا تحقن `appDatabaseProvider`).
-- **اعتماديات `pubspec.yaml` الرئيسية:** `flutter_riverpod`, `go_router`, `sqflite` (`sqflite_common_ffi` في الاختبارات), `path_provider`, `path`, `intl`, `lucide_icons_flutter`, `image_picker`, `image`, `file_picker`, `archive`, `crypto`, `pdf`, `printing`, `share_plus`, `url_launcher`.
+- **اعتماديات `pubspec.yaml` الرئيسية:** `flutter_riverpod`, `go_router`, `sqflite` (`sqflite_common_ffi` في الاختبارات), `path_provider`, `path`, `intl`, `lucide_icons_flutter`, `camera` (CameraX داخل التطبيق), `image_picker` (للمعرض), `image`, `file_picker`, `archive`, `crypto`, `pdf`, `printing`, `share_plus`, `url_launcher`.
 
 ---
 

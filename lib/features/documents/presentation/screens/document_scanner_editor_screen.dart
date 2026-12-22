@@ -108,6 +108,7 @@ class _DocumentScannerEditorScreenState
   bool _isPreviewMode = false;
   bool _isProcessing = false;
   bool _isApproving = false;
+  bool _isRepicking = false;
   Uint8List? _previewBytes;
   DocumentEditParams? _previewParams;
   String? _errorMessage;
@@ -165,10 +166,11 @@ class _DocumentScannerEditorScreenState
   }
 
   Future<void> _repickFrom(DocumentMediaSource source) async {
-    if (_isProcessing || _isApproving) return;
+    if (_isProcessing || _isApproving || _isRepicking) return;
+    setState(() => _isRepicking = true);
     try {
       final picker = _resolveMediaPicker();
-      final picked = await picker.pickDocument(source);
+      final picked = await picker.pickDocument(source, context: context);
       if (!mounted || picked == null) return;
       setState(() {
         _sourceBytes = picked.bytes;
@@ -185,6 +187,10 @@ class _DocumentScannerEditorScreenState
     } catch (_) {
       if (!mounted) return;
       setState(() => _errorMessage = AppErrorMessages.documentStorageFailed);
+    } finally {
+      if (mounted) {
+        setState(() => _isRepicking = false);
+      }
     }
   }
 

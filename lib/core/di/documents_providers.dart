@@ -19,7 +19,6 @@ import '../../features/documents/domain/usecases/read_document_bytes_usecase.dar
 import '../../features/documents/domain/usecases/resolve_document_path_usecase.dart';
 import '../../features/documents/domain/usecases/stage_temporary_document_usecase.dart';
 import '../../features/documents/presentation/services/document_media_picker.dart';
-import '../../features/documents/presentation/services/pending_camera_recovery_store.dart';
 import 'core_providers.dart';
 
 /// Provides the temporary staging directory resolver for scanned documents.
@@ -42,13 +41,6 @@ Duration? _noRetry(int retryCount, Object error) => null;
 final documentMediaPickerProvider = Provider<DocumentMediaPicker>(
   (ref) => ImagePickerDocumentMediaPicker(),
 );
-
-/// Holds a recovered Android camera capture across Activity recreation until
-/// the target attachment field mounts and opens the scanner editor.
-final recoveredCameraCaptureProvider =
-    NotifierProvider<RecoveredCameraCaptureNotifier, RecoveredCameraCapture?>(
-      RecoveredCameraCaptureNotifier.new,
-    );
 
 /// Provides [DocumentStorageContract] backed by [AppPaths] and local temp dir.
 final documentStorageProvider = FutureProvider<DocumentStorageContract>((

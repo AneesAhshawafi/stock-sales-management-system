@@ -23,8 +23,8 @@
   - `services/`: `offline_document_image_processor.dart`
   - `storage/`: `document_temp_directory_provider.dart`, `local_document_storage.dart`
 - **Presentation (`lib/features/documents/presentation/`):**
-  - `screens/`: `document_scanner_editor_screen.dart`
-  - `services/`: `document_media_picker.dart`, `pending_camera_recovery_store.dart`
+  - `screens/`: `document_scanner_editor_screen.dart`, `in_app_camera_capture_screen.dart`
+  - `services/`: `document_media_picker.dart`
   - `widgets/`: `document_attachment_field.dart`, `multi_document_attachment_field.dart`, `document_crop_overlay.dart` (`DocumentCornerCropper`), `document_preview_dialog.dart` (`DocumentPreviewDialog.show` & `DocumentPreviewDialog.showGallery`)
 
 ---
@@ -73,8 +73,7 @@
 ## 6. مزودات Riverpod (`documents_providers.dart`)
 - `documentTempDirectoryProvider` (قابل للاستبدال في الاختبارات بـ `FixedTempDirectoryProvider`)
 - `documentImageProcessorProvider` (`OfflineDocumentImageProcessor`)
-- `documentMediaPickerProvider` (`ImagePickerDocumentMediaPicker` — قابل للاستبدال في اختبارات الـ Widget؛ يحدّد دقة الالتقاط بـ `2048px` وجودة `88` ويطبّق `retrieveLostDocument()` على Android)
-- `recoveredCameraCaptureProvider` (`NotifierProvider<RecoveredCameraCaptureNotifier, RecoveredCameraCapture?>` لتمرير الصورة المستردة إلى الحقل المطابق عند إعادة إنشاء `MainActivity`)
+- `documentMediaPickerProvider` (`ImagePickerDocumentMediaPicker` — قابل للاستبدال في اختبارات الـ Widget؛ يفتح شاشة الكاميرا المدمجة `InAppCameraCaptureScreen` المعتمدة على `package:camera` / Android CameraX للتصوير داخل التطبيق دون مغادرة `MainActivity`، ويستخدم `image_picker` للمعرض فقط بحد أقصى `2048px`)
 - `documentStorageProvider`, `documentsDaoProvider`, `documentsRepositoryProvider`
 - وProviders لجميع UseCases السبع.
 
@@ -84,7 +83,7 @@
 - **القص بأسلوب واتساب (زوايا + أضلاع):** `DocumentCornerCropper` في `document_crop_overlay.dart` يدعم سحب **كل من الزوايا الأربع وأضلاع الإطار الأربعة** (`_activeCornerIndex` و`_activeEdgeIndex`) لتحريك حافة كاملة أفقياً/عمودياً/مائلاً مع الحفاظ على التحدب.
 - **مستند مؤقت أولاً:** لا تكتب في `documents/` الدائم قبل نجاح معاملة حفظ العملية الأم؛ لو ألغى المستخدم النموذج استدعِ `DiscardTempDocumentUseCase`.
 - **أوفلاين 100%:** المعالجة تستخدم مكتبة `image` وPure Dart محلياً دون ML Kit سحابي أو إنترنت.
-- **استرداد الكاميرا على Android:** فُعِّل `android:largeHeap="true"` في `AndroidManifest.xml`؛ وقبل فتح الكاميرا من `MultiDocumentAttachmentField` يُحفظ مسار GoRouter ونوع المستند في `PendingCameraRecoveryStore` (`pending_camera_capture.json`) ثم يُستهلك مع `retrieveLostDocument()` داخل `StockSalesApp` لإعادة المستخدم إلى شاشة العملية وفتح المحرر تلقائياً عند إعادة إنشاء النشاط.
+- **كاميرا مدمجة داخل التطبيق (CameraX):** بدلاً من إطلاق تطبيق الكاميرا الخارجي عبر Android Intent (الذي كان يدفع النظام لإغلاق `MainActivity` ومسح بيانات النماذج)، تستخدم جميع شاشات العمليات الست (`StockReceiptScreen`, `StockIssueScreen`, `StockTransferScreen`, `CreateSaleScreen`, `CashExpenseScreen`, `BankDepositScreen`) وميزة إعادة التصوير شاشة `InAppCameraCaptureScreen` المبنية على حزمة Flutter الرسمية `camera` (دقة `ResolutionPreset.veryHigh` دون صوت، مع تحكم الفلاش والتركيز باللمس وإدارة دورة الحياة `WidgetsBindingObserver`)، مع قفل تزامن `_isBusy` في `MultiDocumentAttachmentField` لمنع تكرار النقر أو التعليق.
 
 ---
 

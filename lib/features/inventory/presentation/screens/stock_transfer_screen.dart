@@ -450,6 +450,7 @@ class _StockTransferScreenState extends ConsumerState<StockTransferScreen> {
                               const SizedBox(height: AppSpacing.lg),
                               MultiDocumentAttachmentField(
                                 documentType: DocumentType.issuePermit,
+                                enabled: !_isSaving,
                                 drafts: _addedDrafts,
                                 existingAttachments: _existingAttachments,
                                 removedAttachmentIds: _removedAttachmentIds,
