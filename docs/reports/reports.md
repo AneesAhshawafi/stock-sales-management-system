@@ -60,7 +60,7 @@
 > [!IMPORTANT]
 > **قاعدة حرجة في `package:pdf` (`pw.Table`):** حتى داخل `pw.Directionality(textDirection: pw.TextDirection.rtl)`، يضع `pw.Table` العنصر `children[0]` على **اليسار** وآخر عنصر على **اليمين**. لذلك تُرتّب أعمدة الجداول معكوسة برمجياً لتظهر للمستخدم القارئ بالاتجاه الصحيح من اليمين إلى اليسار!
 
-- **الخطوط والألوان:** يحمل `assets/fonts/Cairo-Regular.ttf` و`Cairo-Bold.ttf` أوفلاين من الأصول (`rootBundle.load`)، ويعرض المبالغ بعملة `ر.ي` عبر `Money.format()`.
+- **الخطوط والألوان:** يحمل `assets/fonts/Cairo-Regular.ttf` و`Cairo-Bold.ttf` أوفلاين من الأصول (`rootBundle.load`) عبر `_CairoArabicTtfFont` الذي يربط رمز الياء المعزولة `U+FEF1` (الناتج عن مشكّل `package:pdf` في `ر.ي` و`شاي`) بغليف `U+064A` الأصلي في خط `Cairo` لمنع ظهور مربعات أو رموز مشوّهة في العملة، ويعرض المبالغ بعملة `ر.ي` عبر `Money.format()`.
 - **أعمدة التقرير المالي (`_buildFinancialTable` — ظاهرة من اليمين لليسار):**
   1. `المبلغ` (مع `+`/`-` والعملة `ر.ي`)
   2. `النوع` (إذا كان `sale` يظهر بصيغة `مبيعات (${entry.operatorName})`)

@@ -320,7 +320,8 @@ class ReportsRepositoryImpl implements ReportsRepository {
       }
 
       if (targetWarehouseName != null && warehouseId == null) {
-        description = '$description ($srcWarehouseName → $targetWarehouseName)';
+        description =
+            '$description (من $srcWarehouseName إلى $targetWarehouseName)';
       }
       if (movementType == StockMovementType.transfer) {
         description = '$description • مع $operatorName';

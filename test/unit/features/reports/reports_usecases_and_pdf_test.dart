@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:pdf/pdf.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/money.dart';
 import 'package:stock_sales_management_system/core/domain/scaled_quantity.dart';
@@ -433,5 +434,19 @@ void main() {
     expect(String.fromCharCodes(invBytes.take(5)), '%PDF-');
     expect(finBytes.length, greaterThan(1000));
     expect(invBytes.length, greaterThan(1000));
+  });
+
+  test('PdfReportGenerator.createPatchedCairoFont maps isolated Arabic Yeh (U+FEF1) for ر.ي in Regular and Bold fonts', () async {
+    for (final asset in const <String>[
+      'assets/fonts/Cairo-Regular.ttf',
+      'assets/fonts/Cairo-Bold.ttf',
+    ]) {
+      final data = await _loadFontFromDisk(asset);
+      final doc = PdfDocument();
+      final patched = PdfReportGenerator.createPatchedCairoFont(data)
+          .buildFont(doc);
+      expect(patched.isRuneSupported(0x064A), isTrue);
+      expect(patched.isRuneSupported(0xFEF1), isTrue);
+    }
   });
 }

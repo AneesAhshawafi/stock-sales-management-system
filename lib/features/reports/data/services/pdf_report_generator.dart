@@ -43,12 +43,17 @@ class PdfReportGenerator {
   final FontAssetLoader _fontLoader;
   final ReportAttachmentLoader? _attachmentLoader;
 
+  /// Creates a `Cairo` [pw.TtfFont] with `U+FEF1` (isolated Arabic Yeh in
+  /// `ر.ي` / `شاي`) mapped to Cairo's native `U+064A` glyph.
+  static pw.TtfFont createPatchedCairoFont(ByteData data) =>
+      _CairoArabicTtfFont(data);
+
   Future<pw.ThemeData> _loadTheme() async {
     final regularData = await _fontLoader(_regularFontAsset);
     final boldData = await _fontLoader(_boldFontAsset);
     return pw.ThemeData.withFont(
-      base: pw.Font.ttf(regularData),
-      bold: pw.Font.ttf(boldData),
+      base: createPatchedCairoFont(regularData),
+      bold: createPatchedCairoFont(boldData),
     );
   }
 
@@ -746,4 +751,23 @@ class _PdfAttachmentItem {
   final String referenceLabel;
   final String description;
   final pw.MemoryImage image;
+}
+
+/// [pw.TtfFont] wrapper for `Cairo` that maps the legacy Arabic Presentation
+/// Form-B isolated Yeh codepoint (`U+FEF1`, emitted by `package:pdf`'s bidi
+/// shaper for words like `ر.ي` and `شاي`) to `Cairo`'s native isolated Yeh
+/// glyph (`U+064A`), preventing missing/garbled currency symbols in PDFs.
+class _CairoArabicTtfFont extends pw.TtfFont {
+  _CairoArabicTtfFont(super.data);
+
+  @override
+  PdfFont buildFont(PdfDocument pdfDocument) {
+    final pdfFont = super.buildFont(pdfDocument) as PdfTtfFont;
+    final yehGlyph = pdfFont.font.charToGlyphIndexMap[0x064A];
+    if (yehGlyph != null &&
+        !pdfFont.font.charToGlyphIndexMap.containsKey(0xFEF1)) {
+      pdfFont.font.charToGlyphIndexMap[0xFEF1] = yehGlyph;
+    }
+    return pdfFont;
+  }
 }
