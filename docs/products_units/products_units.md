@@ -48,7 +48,8 @@
 - **`ProductType`:**
   - `saleable` (`'saleable'` — `'بضاعة قابلة للبيع'`): تدخل المخزون وتباع في الفواتير.
   - `consumable` (`'consumable'` — `'مستلزم استهلاكي'`): تدخل المخزون والتصريف فقط؛ `sellingPrice` دائماً `null` وممنوع بيعها.
-- **`Product`:** `{int id, String name, ProductType productType, int unitId, String? unitName, Money? sellingPrice, ScaledQuantity? lowStockThreshold, bool isActive, DateTime createdAt, DateTime updatedAt}`. **(لا يوجد أي حقل سعر شراء أو تكلفة)**.
+- **`Product`:** `{int id, String name, ProductType productType, int unitId, String? unitName, Money? sellingPrice, ScaledQuantity? lowStockThreshold, bool isActive, DateTime createdAt, DateTime updatedAt, int? parentProductId, String? parentProductName}` مع `isVariant` و`stockProductId` (`parentProductId ?? id`). **(لا يوجد أي حقل سعر شراء أو تكلفة)**.
+  - **الأصناف الفرعية (مستوى واحد فقط):** عند ربط منتج بمنتج أب عام قابل للبيع (`parentProductId`)، يرث وحدة القياس من الأب ويُجبر نوعه `saleable` دون `lowStockThreshold`، ولا يملك رصيد مخزون مستقلاً بل يُخصم رصيد الأب بمقدار وحدة واحدة لكل وحدة مباعة أو مصرّفة. يُمنع تحويل منتج لديه أصناف فرعية إلى استهلاكي أو تغيير وحدته أو تحويله لصنف فرعي.
 - **`ProductFilter`:** `{String searchQuery = '', ProductType? productType, bool? isActive}` (`true` للنشطة فقط، `null` للكل).
 - **`UnitOfMeasure`:** `{int id, String name, bool isActive, DateTime createdAt}`.
 - **`UnitNameNormalizer`:**
@@ -69,13 +70,13 @@
 
 ### 4.3 واجهات المستودعات (`Repositories`)
 - **`UnitsRepository`:** `getAll({bool? isActive, tx})`, `getById(id, {tx})`, `create({required name, required createdAt, tx})`, `setActive({required id, required isActive, tx})`, `isUnitReferenced(id, {tx})`, `deleteUnit(id, {tx})`.
-- **`ProductsRepository`:** `getProducts(ProductFilter filter, {tx})`, `getById(id, {tx})`, `create(...)`, `update(...)`, `setActive({required id, required isActive, required updatedAt, tx})`, `isProductReferenced(id, {tx})`, `hasSaleLines(id, {tx})`, `deleteProduct(id, {tx})`.
+- **`ProductsRepository`:** `getProducts(ProductFilter filter, {tx})`, `getById(id, {tx})`, `create(..., parentProductId?, tx)`, `update(..., parentProductId?, tx)`, `setActive({required id, required isActive, required updatedAt, tx})`, `isProductReferenced(id, {tx})`, `hasVariants(id, {tx})`, `hasSaleLines(id, {tx})`, `deleteProduct(id, {tx})`.
 
 ---
 
 ## 5. قاعدة البيانات (`SQLite`)
 - **`units`:** `id, name, is_active, created_at` + فهرس فريد `idx_units_name_unique` على `(lower(trim(name)))`.
-- **`products`:** `id, name, product_type, unit_id -> units(id) ON DELETE RESTRICT, selling_price_minor, low_stock_threshold, is_active, created_at, updated_at` + فهارس `idx_products_name`, `idx_products_unit_id`, `idx_products_active_type`.
+- **`products`:** `id, name, product_type, unit_id -> units(id) ON DELETE RESTRICT, selling_price_minor, low_stock_threshold, is_active, created_at, updated_at, parent_product_id -> products(id) ON DELETE RESTRICT (v3)` + فهارس `idx_products_name`, `idx_products_unit_id`, `idx_products_active_type`, `idx_products_parent_product_id`.
 - **Trigger مدمج:** `trg_products_prevent_consumable_if_sold` يمنع تحويل منتج مرتبط بـ `sale_lines` إلى `consumable`.
 - كلا الحذفين `deleteProduct` و`deleteUnit` يرمي `CannotDeleteReferencedRecordFailure` عند وجود قيود مرتبطة في الدفاتر.
 
@@ -87,6 +88,7 @@
   - `productFilterProvider` (`NotifierProvider<ProductFilterNotifier, ProductFilter>` — الافتراضي `isActive: true`)
   - `productsListProvider` (يراقب `catalogVersionProvider` و`productFilterProvider`، ويدعم `toggleActive`)
   - `productDetailProvider.family(productId)`
+  - `parentCandidateProductsProvider` (المنتجات العامة القابلة للبيع النشطة غير الفرعية فقط لمنتقي المنتج الأب في `ProductFormScreen`)
   - `unitsListProvider` (يراقب `catalogVersionProvider`، ويدعم `createUnit` و`toggleActive`)
   - `activeUnitsProvider`
 - **قاعدة مزامنة إلزامية:** عند أي حفظ/تعديل في `ProductFormScreen` أو `ProductsListNotifier` أو `UnitsListNotifier` يجب استدعاء `ref.read(catalogVersionProvider.notifier).bump()`.

@@ -388,12 +388,18 @@ class ReportsDao {
     if (targetProductIds.isNotEmpty) {
       final list = targetProductIds.toList(growable: false);
       final placeholders = List<String>.filled(list.length, '?').join(', ');
-      whereSql = 'WHERE p.id IN ($placeholders)';
+      // Resolve any variant IDs to their parent product so ending stock stats
+      // always reflect the real stock balance instead of showing 0 for variants.
+      whereSql =
+          'WHERE p.id IN (SELECT COALESCE(parent_product_id, id) '
+          'FROM ${DbTables.products} WHERE id IN ($placeholders))';
       args.addAll(list);
     } else if (includeConsumablesWhenUnfiltered) {
-      whereSql = 'WHERE p.is_active = 1';
+      whereSql = 'WHERE p.is_active = 1 AND p.parent_product_id IS NULL';
     } else {
-      whereSql = "WHERE p.is_active = 1 AND p.product_type = 'saleable'";
+      whereSql =
+          "WHERE p.is_active = 1 AND p.product_type = 'saleable' "
+          'AND p.parent_product_id IS NULL';
     }
 
     return executor.rawQuery('''

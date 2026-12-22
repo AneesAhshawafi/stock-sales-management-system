@@ -76,3 +76,16 @@ final productDetailProvider = FutureProvider.family<Product?, int>((
   final getById = await ref.watch(getProductByIdUseCaseProvider.future);
   return getById(productId);
 }, retry: _noRetry);
+
+/// Lists active standalone saleable products eligible to act as a parent
+/// (general) product for variants.
+final parentCandidateProductsProvider = FutureProvider<List<Product>>((
+  ref,
+) async {
+  ref.watch(catalogVersionProvider);
+  final getProducts = await ref.watch(getProductsUseCaseProvider.future);
+  final allSaleable = await getProducts(
+    const ProductFilter(productType: ProductType.saleable, isActive: true),
+  );
+  return allSaleable.where((p) => !p.isVariant).toList(growable: false);
+}, retry: _noRetry);

@@ -9,7 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
-import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v3.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 
@@ -115,7 +115,7 @@ class BackupArchiveService {
 
       final manifest = BackupManifest(
         backupFormatVersion: BackupManifest.currentFormatVersion,
-        schemaVersion: DatabaseSchemaV2.version,
+        schemaVersion: DatabaseSchemaV3.version,
         appVersion: appVersion,
         createdAt: now,
         database: dbDigest,
@@ -288,7 +288,7 @@ class BackupArchiveService {
 
     if (manifest.backupFormatVersion != BackupManifest.currentFormatVersion ||
         manifest.schemaVersion < DatabaseSchemaV1.version ||
-        manifest.schemaVersion > DatabaseSchemaV2.version) {
+        manifest.schemaVersion > DatabaseSchemaV3.version) {
       throw const IncompatibleBackupVersionFailure();
     }
 

@@ -76,7 +76,7 @@
 - **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` — ظاهر من اليمين لليسار):**
   1. `المنتج`
   2. `الوحدة`
-  3. `الكمية المتبقية` (محسوبة زمنياً حتى نهاية `toDate` عبر `ReportsDao.queryEndingStockBalancesAsOf`)
+  3. `الكمية المتبقية` (محسوبة زمنياً حتى نهاية `toDate` عبر `ReportsDao.queryEndingStockBalancesAsOf`، مع استبعاد الأصناف الفرعية عند عدم الفلترة وحلّ معرّف أي صنف فرعي مفلتر/مباع إلى `parent_product_id` لعرض الرصيد الحقيقي للمنتج الأب)
 - **ملحق المستندات (`_buildAttachmentsAppendix`):** يحمّل كافة صور `effectiveAttachmentPaths` لعمليات الفترة مع حماية فك ترميز الصور (`_tryDecodeImage`) لتجنب تعطل PDF بسبب أي ملف تالف.
 
 ---

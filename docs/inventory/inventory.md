@@ -81,6 +81,9 @@
 ## 5. قاعدة البيانات والمعادلات (`SQLite`)
 - **الجداول:** `stock_movements`, `stock_movement_lines`, وربط المرفقات عبر `documents.stock_movement_id`.
 - **معادلة الرصيد المشتق (`InventoryDao.queryStockSummaries` و`queryProductBalance`):**
+  - تستبعد `queryStockSummaries` الأصناف الفرعية (`p.parent_product_id IS NULL`) لأن الرصيد مملوك للمنتج الأب فقط.
+  - عند البيع (`recordSaleDeduction` / `updateSaleStockMovement`) أو التصريف (`postIssue` / تعديل `issue`) لصنف فرعي، يُحوَّل السطر تلقائياً إلى المنتج الأب مع حفظ اسم الصنف الفرعي في `line_description`.
+  - تُرفض عمليات الرصيد الافتتاحي والتوريد والتحويل المباشرة على الأصناف الفرعية (`code: 'variant_stock_not_allowed'`).
   - عند تمرير `warehouseId`: يحتسب صافي `m.warehouse_id = ?` (`in` موجب، `out` سالب) مضافاً إليه `m.target_warehouse_id = ?` (`transfer` موجب للوجهة، وعكسها `correction` سالب للوجهة).
   - عند الإجمال (`warehouseId == null`): يحتسب الحركات ذات `m.target_warehouse_id IS NULL` فقط لأن التحويل بين المخازن محايد إجمالياً.
   - يُحتسب كل من `'posted'` و`'reversed'` لأن العكس يُضاف كسطر `'correction'` معاكس فلا يُحذف الأصل.

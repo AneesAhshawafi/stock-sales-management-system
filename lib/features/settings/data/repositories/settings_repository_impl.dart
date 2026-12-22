@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v3.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
@@ -118,7 +119,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
     final currency = map[AppSettingKeys.currency] ?? 'YER';
     final schemaVersion =
         int.tryParse(map[AppSettingKeys.schemaVersion] ?? '') ??
-        DatabaseSchemaV2.version;
+        DatabaseSchemaV3.version;
     final parsedSalesWarehouseId = int.tryParse(
       map[AppSettingKeys.salesWarehouseId] ?? '',
     );

@@ -146,9 +146,13 @@ class _FakeProductsRepository implements ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final unit = await _unitsRepo.getById(unitId, tx: tx);
+    final parent = parentProductId == null
+        ? null
+        : await getById(parentProductId, tx: tx);
     final product = Product(
       id: _nextId++,
       name: name,
@@ -157,6 +161,8 @@ class _FakeProductsRepository implements ProductsRepository {
       unitName: unit?.name,
       sellingPrice: sellingPrice,
       lowStockThreshold: lowStockThreshold,
+      parentProductId: parentProductId,
+      parentProductName: parent?.name,
       isActive: isActive,
       createdAt: createdAt,
       updatedAt: updatedAt,
@@ -175,11 +181,15 @@ class _FakeProductsRepository implements ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final idx = products.indexWhere((p) => p.id == id);
     if (idx == -1) throw const NotFoundFailure();
     final unit = await _unitsRepo.getById(unitId, tx: tx);
+    final parent = parentProductId == null
+        ? null
+        : await getById(parentProductId, tx: tx);
     final updated = products[idx].copyWith(
       name: name,
       productType: productType,
@@ -189,6 +199,9 @@ class _FakeProductsRepository implements ProductsRepository {
       clearSellingPrice: sellingPrice == null,
       lowStockThreshold: lowStockThreshold,
       clearLowStockThreshold: lowStockThreshold == null,
+      parentProductId: parentProductId,
+      parentProductName: parent?.name,
+      clearParentProduct: parentProductId == null,
       isActive: isActive,
       updatedAt: updatedAt,
     );
@@ -216,6 +229,10 @@ class _FakeProductsRepository implements ProductsRepository {
   @override
   Future<bool> isProductReferenced(int id, {TransactionContext? tx}) async =>
       false;
+
+  @override
+  Future<bool> hasVariants(int id, {TransactionContext? tx}) async =>
+      products.any((p) => p.parentProductId == id);
 
   @override
   Future<bool> hasSaleLines(int id, {TransactionContext? tx}) async => false;
@@ -577,6 +594,7 @@ void main() {
         expect(find.text('إضافة منتج'), findsWidgets);
 
         await tester.enterText(find.byType(TextFormField).first, 'شاي أخضر');
+        await tester.pumpAndSettle();
         final addFormScrollable = find
             .descendant(
               of: find.byType(Form),
@@ -588,6 +606,8 @@ void main() {
           200,
           scrollable: addFormScrollable,
         );
+        await tester.ensureVisible(find.text('حفظ المنتج'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('حفظ المنتج'));
         await tester.pumpAndSettle();
 

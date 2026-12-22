@@ -58,8 +58,8 @@
    - تحديث `last_backup_at` في `app_settings`.
 2. **عند الفحص والاستعادة (ADR-005 Verify-Before-Swap):**
    - فك الضغط داخل مجلد مؤقت مع رفض أي مسارات غير آمنة (`..` أو خارج `documents/`).
-   - التحقق من `schemaVersion` في النطاق `1..2` (`IncompatibleBackupVersionFailure`) وبصمات `SHA-256` وأحجام الملفات (`CorruptedBackupFailure`) وفحص سلامة SQLite (مع التحقق من جداول `DbTables.v1Tables` للنسخ `v1` و`DbTables.all` للنسخ `v2`).
-   - قبل الاستبدال: تُغلق `AppDatabase`، يُعمل تبديل آمن مع القدرة على التراجع (Rollback) إن فشل النقل، ثم يعاد فتح القاعدة (فتترقى نسخ `v1` تلقائياً إلى `v2` مع ربطها بـ `المخزن الرئيسي` دون فقدان بيانات).
+   - التحقق من `schemaVersion` في النطاق `1..3` (`IncompatibleBackupVersionFailure`) وبصمات `SHA-256` وأحجام الملفات (`CorruptedBackupFailure`) وفحص سلامة SQLite (مع التحقق من جداول `DbTables.v1Tables` للنسخ `v1` و`DbTables.all` للنسخ `v2` و`v3`).
+   - قبل الاستبدال: تُغلق `AppDatabase`، يُعمل تبديل آمن مع القدرة على التراجع (Rollback) إن فشل النقل، ثم يعاد فتح القاعدة (فتترقى نسخ `v1` و`v2` تلقائياً إلى `v3` دون فقدان بيانات).
 
 ---
 

@@ -20,6 +20,8 @@ class Product {
     this.unitName,
     this.sellingPrice,
     this.lowStockThreshold,
+    this.parentProductId,
+    this.parentProductName,
   });
 
   final int id;
@@ -32,6 +34,17 @@ class Product {
   final bool isActive;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// Parent (general) product whose stock this variant consumes, or `null`.
+  final int? parentProductId;
+  final String? parentProductName;
+
+  /// `true` when this product is a sellable variant of a general product.
+  bool get isVariant => parentProductId != null;
+
+  /// Product ID whose stock ledger balance governs this product (`parentProductId`
+  /// for variants, [id] for standalone/parent products).
+  int get stockProductId => parentProductId ?? id;
 
   Product copyWith({
     int? id,
@@ -47,6 +60,9 @@ class Product {
     bool? isActive,
     DateTime? createdAt,
     DateTime? updatedAt,
+    int? parentProductId,
+    String? parentProductName,
+    bool clearParentProduct = false,
   }) {
     return Product(
       id: id ?? this.id,
@@ -63,6 +79,12 @@ class Product {
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      parentProductId: clearParentProduct
+          ? null
+          : (parentProductId ?? this.parentProductId),
+      parentProductName: clearParentProduct
+          ? null
+          : (parentProductName ?? this.parentProductName),
     );
   }
 
@@ -79,7 +101,9 @@ class Product {
             other.lowStockThreshold == lowStockThreshold &&
             other.isActive == isActive &&
             other.createdAt == createdAt &&
-            other.updatedAt == updatedAt);
+            other.updatedAt == updatedAt &&
+            other.parentProductId == parentProductId &&
+            other.parentProductName == parentProductName);
   }
 
   @override
@@ -94,6 +118,8 @@ class Product {
     isActive,
     createdAt,
     updatedAt,
+    parentProductId,
+    parentProductName,
   );
 
   @override

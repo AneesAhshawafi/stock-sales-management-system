@@ -111,6 +111,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
 
     return _runInTx(tx, (activeTx) async {
       await _requireWarehouse(warehouseId, tx: activeTx);
+      await _requireNonVariantProduct(productId, tx: activeTx);
       await _requireProduct(productId, tx: activeTx, requireActive: true);
       final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
 
@@ -182,6 +183,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
 
       final productNames = <int, String>{};
       for (final line in resolvedLines) {
+        await _requireNonVariantProduct(line.productId, tx: activeTx);
         final product = await _requireProduct(
           line.productId,
           tx: activeTx,
@@ -248,10 +250,14 @@ class InventoryRepositoryImpl implements InventoryRepository {
     return _runInTx(tx, (activeTx) async {
       await _requireWarehouse(warehouseId, tx: activeTx);
       final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
+      final effectiveLines = await _resolveMovementVariantLines(
+        resolvedLines,
+        tx: activeTx,
+      );
 
       await _verifyOutboundLinesAvailability(
         warehouseId: warehouseId,
-        lines: resolvedLines,
+        lines: effectiveLines,
         tx: activeTx,
       );
 
@@ -259,7 +265,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
         movementType: StockMovementType.issue,
         direction: MovementDirection.outDirection,
         warehouseId: warehouseId,
-        lines: resolvedLines,
+        lines: effectiveLines,
         occurredAt: occurredAt,
         description: _normalizeOptionalText(description),
         documentNumber: _normalizeOptionalText(documentNumber),
@@ -302,6 +308,9 @@ class InventoryRepositoryImpl implements InventoryRepository {
       await _requireWarehouse(sourceWarehouseId, tx: activeTx);
       await _requireWarehouse(targetWarehouseId, tx: activeTx);
       final userId = await _resolveActingUserId(createdByUserId, tx: activeTx);
+      for (final line in resolvedLines) {
+        await _requireNonVariantProduct(line.productId, tx: activeTx);
+      }
 
       final productNames = await _verifyOutboundLinesAvailability(
         warehouseId: sourceWarehouseId,
@@ -370,6 +379,8 @@ class InventoryRepositoryImpl implements InventoryRepository {
 
     await _requireWarehouse(warehouseId, tx: tx);
     final userId = await _resolveActingUserId(createdByUserId, tx: tx);
+
+    lines = await _resolveSaleStockLines(lines, tx: tx);
 
     final totalsByProduct = <int, ScaledQuantity>{};
     for (final line in lines) {
@@ -479,6 +490,8 @@ class InventoryRepositoryImpl implements InventoryRepository {
     final oldLines = oldLineRows.map(_mapLineRow).toList(growable: false);
 
     await _requireWarehouse(warehouseId, tx: tx);
+
+    lines = await _resolveSaleStockLines(lines, tx: tx);
 
     final productNames = <int, String>{};
     final newTotalsByProduct = <int, ScaledQuantity>{};
@@ -645,45 +658,56 @@ class InventoryRepositoryImpl implements InventoryRepository {
         );
       }
 
+      final effectiveLines = movementType == StockMovementType.issue
+          ? await _resolveMovementVariantLines(lines, tx: activeTx)
+          : lines;
+
       final productNames = <int, String>{};
       if (movementType == StockMovementType.opening) {
-        if (lines.length != 1) {
+        if (effectiveLines.length != 1) {
           throw const ValidationFailure(
             message: 'الرصيد الافتتاحي يخص منتجاً واحداً فقط.',
             code: 'opening_single_line_only',
           );
         }
-        if (lines.single.quantity.isNegative) {
+        if (effectiveLines.single.quantity.isNegative) {
           throw const InvalidQuantityFailure(
             message: AppErrorMessages.quantityMustBeNonNegative,
           );
         }
+        await _requireNonVariantProduct(
+          effectiveLines.single.productId,
+          tx: activeTx,
+        );
         final product = await _requireProduct(
-          lines.single.productId,
+          effectiveLines.single.productId,
           tx: activeTx,
           requireActive: true,
         );
-        productNames[lines.single.productId] = product.name;
+        productNames[effectiveLines.single.productId] = product.name;
 
         final oldProductId = oldLines.isEmpty ? null : oldLines.first.productId;
-        if (lines.single.productId != oldProductId ||
+        if (effectiveLines.single.productId != oldProductId ||
             warehouseId != oldWarehouseId) {
           final duplicateOpening = await _dao.hasOpeningMovement(
-            lines.single.productId,
+            effectiveLines.single.productId,
             warehouseId: warehouseId,
             tx: activeTx,
           );
           if (duplicateOpening) {
             throw DuplicateOpeningBalanceFailure(
               target: OpeningBalanceTarget.product,
-              productId: lines.single.productId,
+              productId: effectiveLines.single.productId,
             );
           }
         }
       } else {
-        for (final line in lines) {
+        for (final line in effectiveLines) {
           if (!line.quantity.isPositive) {
             throw const InvalidQuantityFailure();
+          }
+          if (movementType != StockMovementType.issue) {
+            await _requireNonVariantProduct(line.productId, tx: activeTx);
           }
           final product = await _requireProduct(
             line.productId,
@@ -753,16 +777,20 @@ class InventoryRepositoryImpl implements InventoryRepository {
         }
 
         await _dao.deleteMovementLines(movementId, tx: activeTx);
-        for (final line in lines) {
+        for (final line in effectiveLines) {
           await _dao.insertMovementLine(
             movementId: movementId,
             productId: line.productId,
             quantityScaled: line.quantity.scaledValue,
+            lineDescription: _normalizeOptionalText(line.lineDescription),
             tx: activeTx,
           );
         }
       } on DatabaseException catch (error) {
-        throw _translateDbException(error, productId: lines.first.productId);
+        throw _translateDbException(
+          error,
+          productId: effectiveLines.first.productId,
+        );
       }
 
       // Enforce non-negative stock across EVERY affected (product, warehouse).
@@ -774,7 +802,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
       };
       final affectedProducts = <int, String?>{
         for (final oldLine in oldLines) oldLine.productId: oldLine.productName,
-        for (final newLine in lines)
+        for (final newLine in effectiveLines)
           newLine.productId: productNames[newLine.productId],
       };
 
@@ -1170,6 +1198,82 @@ class InventoryRepositoryImpl implements InventoryRepository {
     return <PendingDocumentDraft>[single, ...multiple];
   }
 
+  /// Maps sale lines of product variants onto their parent product so stock
+  /// is always deducted from the general product (one level only). The variant
+  /// name is kept as the movement line description for traceability.
+  Future<List<SaleStockDeductionLine>> _resolveSaleStockLines(
+    List<SaleStockDeductionLine> lines, {
+    required TransactionContext tx,
+  }) async {
+    final resolved = <SaleStockDeductionLine>[];
+    for (final line in lines) {
+      final product = await _requireProduct(
+        line.productId,
+        tx: tx,
+        requireActive: true,
+      );
+      final parentId = await _dao.queryParentProductId(line.productId, tx: tx);
+      if (parentId == null) {
+        resolved.add(line);
+        continue;
+      }
+      resolved.add(
+        SaleStockDeductionLine(
+          productId: parentId,
+          quantity: line.quantity,
+          lineDescription: line.lineDescription ?? product.name,
+        ),
+      );
+    }
+    return resolved;
+  }
+
+  /// Maps issue lines of product variants onto their parent product so stock
+  /// is always deducted from the general product, preserving the variant name
+  /// as the line description.
+  Future<List<StockMovementLineInput>> _resolveMovementVariantLines(
+    List<StockMovementLineInput> lines, {
+    required TransactionContext tx,
+  }) async {
+    final resolved = <StockMovementLineInput>[];
+    for (final line in lines) {
+      final product = await _requireProduct(
+        line.productId,
+        tx: tx,
+        requireActive: true,
+      );
+      final parentId = await _dao.queryParentProductId(line.productId, tx: tx);
+      if (parentId == null) {
+        resolved.add(line);
+        continue;
+      }
+      resolved.add(
+        StockMovementLineInput(
+          productId: parentId,
+          quantity: line.quantity,
+          lineDescription:
+              _normalizeOptionalText(line.lineDescription) ?? product.name,
+        ),
+      );
+    }
+    return resolved;
+  }
+
+  /// Rejects operations that create/own stock directly on a variant product
+  /// (opening balances, receipts, and transfers).
+  Future<void> _requireNonVariantProduct(
+    int productId, {
+    required TransactionContext tx,
+  }) async {
+    final parentId = await _dao.queryParentProductId(productId, tx: tx);
+    if (parentId != null) {
+      throw const ValidationFailure(
+        message: 'هذا المنتج صنف فرعي؛ تُسجّل حركات المخزون على المنتج الأب.',
+        code: 'variant_stock_not_allowed',
+      );
+    }
+  }
+
   Future<Map<int, String>> _verifyOutboundLinesAvailability({
     required int warehouseId,
     required List<StockMovementLineInput> lines,
@@ -1303,6 +1407,7 @@ class InventoryRepositoryImpl implements InventoryRepository {
           movementId: movementId,
           productId: line.productId,
           quantityScaled: line.quantity.scaledValue,
+          lineDescription: _normalizeOptionalText(line.lineDescription),
           tx: tx,
         );
       }

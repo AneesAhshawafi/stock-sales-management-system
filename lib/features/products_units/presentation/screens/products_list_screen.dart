@@ -369,6 +369,13 @@ class _ProductCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               _MetaItem(icon: LucideIcons.ruler, text: 'الوحدة: $unitDisplay'),
+              if (product.isVariant)
+                _MetaItem(
+                  icon: LucideIcons.gitBranch,
+                  text:
+                      'صنف فرعي من: ${product.parentProductName ?? '#${product.parentProductId}'}',
+                  color: AppColors.primary,
+                ),
               if (product.productType == ProductType.saleable &&
                   product.sellingPrice != null)
                 _MetaItem(

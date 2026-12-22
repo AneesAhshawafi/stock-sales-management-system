@@ -41,6 +41,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
   ProductType _selectedType = ProductType.saleable;
   int? _selectedUnitId;
+  int? _selectedParentProductId;
+  String? _selectedParentProductName;
   bool _isActive = true;
   bool _initialized = false;
   bool _isSaving = false;
@@ -64,6 +66,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       _nameController.text = existingProduct.name;
       _selectedType = existingProduct.productType;
       _selectedUnitId = existingProduct.unitId;
+      _selectedParentProductId = existingProduct.parentProductId;
+      _selectedParentProductName = existingProduct.parentProductName;
       _sellingPriceController.text =
           existingProduct.productType == ProductType.saleable &&
               existingProduct.sellingPrice != null
@@ -81,11 +85,34 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
   void _onTypeChanged(ProductType type) {
     if (_selectedType == type) return;
+    if (_selectedParentProductId != null && type != ProductType.saleable) {
+      return;
+    }
     setState(() {
       _selectedType = type;
       _formError = null;
       if (type == ProductType.consumable) {
         _sellingPriceController.clear();
+      }
+    });
+  }
+
+  void _onParentProductChanged(int? parentId, List<Product> parentCandidates) {
+    setState(() {
+      _formError = null;
+      _selectedParentProductId = parentId;
+      if (parentId != null) {
+        final parent = parentCandidates
+            .where((p) => p.id == parentId)
+            .firstOrNull;
+        _selectedParentProductName = parent?.name;
+        _selectedType = ProductType.saleable;
+        if (parent != null) {
+          _selectedUnitId = parent.unitId;
+        }
+        _thresholdController.clear();
+      } else {
+        _selectedParentProductName = null;
       }
     });
   }
@@ -132,7 +159,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         productType: _selectedType,
         unitId: _selectedUnitId,
         sellingPrice: sellingPrice,
-        lowStockThreshold: threshold,
+        lowStockThreshold: _selectedParentProductId == null ? threshold : null,
+        parentProductId: _selectedParentProductId,
         isActive: _isActive,
       );
       if (!mounted) return;
@@ -173,6 +201,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   @override
   Widget build(BuildContext context) {
     final unitsAsync = ref.watch(unitsListProvider);
+    final parentCandidatesAsync = ref.watch(parentCandidateProductsProvider);
     final productAsync = widget.isEditing
         ? ref.watch(productDetailProvider(widget.productId!))
         : const AsyncValue<Product?>.data(null);
@@ -272,6 +301,35 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   .where((u) => u.id == effectiveSelectedUnitId)
                   .firstOrNull;
 
+              final rawParentCandidates =
+                  parentCandidatesAsync.value ?? const <Product>[];
+              final parentCandidates = rawParentCandidates
+                  .where((p) => p.id != widget.productId && !p.isVariant)
+                  .toList(growable: true);
+              if (_selectedParentProductId != null &&
+                  !parentCandidates.any(
+                    (p) => p.id == _selectedParentProductId,
+                  )) {
+                parentCandidates.add(
+                  Product(
+                    id: _selectedParentProductId!,
+                    name:
+                        _selectedParentProductName ??
+                        'منتج #$_selectedParentProductId',
+                    productType: ProductType.saleable,
+                    unitId: effectiveSelectedUnitId ?? 1,
+                    isActive: false,
+                    createdAt: DateTime(2026),
+                    updatedAt: DateTime(2026),
+                  ),
+                );
+              }
+              final effectiveSelectedParentId =
+                  parentCandidates.any((p) => p.id == _selectedParentProductId)
+                  ? _selectedParentProductId
+                  : null;
+              final isVariantSelected = effectiveSelectedParentId != null;
+
               return Form(
                 key: _formKey,
                 child: ListView(
@@ -319,6 +377,44 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                               return null;
                             },
                           ),
+                          if (parentCandidates.isNotEmpty ||
+                              isVariantSelected) ...[
+                            const SizedBox(height: AppSpacing.lg),
+                            _FieldLabel(
+                              label: 'المنتج الأب (اختياري - لصنف فرعي)',
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            DropdownButtonFormField<int?>(
+                              key: const Key('parent-product-dropdown'),
+                              initialValue: effectiveSelectedParentId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                hintText: 'بدون (منتج عام / مستقل)',
+                                helperText: 'عند ربطه بمنتج أب، يُخصم الرصيد من الأب تلقائياً عند البيع أو التصريف.',
+                                helperMaxLines: 2,
+                              ),
+                              items: <DropdownMenuItem<int?>>[
+                                const DropdownMenuItem<int?>(
+                                  value: null,
+                                  child: Text('بدون (منتج عام / مستقل)'),
+                                ),
+                                for (final parent in parentCandidates)
+                                  DropdownMenuItem<int?>(
+                                    value: parent.id,
+                                    child: Text(
+                                      parent.isActive
+                                          ? parent.name
+                                          : '${parent.name} (معطل)',
+                                      style: AppTypography.bodyLarge,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) => _onParentProductChanged(
+                                value,
+                                parentCandidates,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: AppSpacing.lg),
                           _FieldLabel(label: 'نوع المنتج', isRequired: true),
                           const SizedBox(height: AppSpacing.sm),
@@ -341,8 +437,11 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                   icon: LucideIcons.package,
                                   selected:
                                       _selectedType == ProductType.consumable,
-                                  onTap: () =>
-                                      _onTypeChanged(ProductType.consumable),
+                                  onTap: isVariantSelected
+                                      ? () {}
+                                      : () => _onTypeChanged(
+                                          ProductType.consumable,
+                                        ),
                                 ),
                               ),
                             ],
@@ -389,11 +488,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                     ),
                                   )
                                   .toList(growable: false),
-                              onChanged: (value) {
-                                setState(() {
-                                  _selectedUnitId = value;
-                                });
-                              },
+                              onChanged: isVariantSelected
+                                  ? null
+                                  : (value) {
+                                      setState(() {
+                                        _selectedUnitId = value;
+                                      });
+                                    },
                               validator: (value) {
                                 if (value == null) {
                                   return AppErrorMessages.unitRequired;
@@ -429,34 +530,37 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                               },
                             ),
                           ],
-                          const SizedBox(height: AppSpacing.lg),
-                          LabeledInputField(
-                            key: const ValueKey<String>(
-                              'low-stock-threshold-field',
-                            ),
-                            label: 'حد التنبيه لانخفاض المخزون (اختياري)',
-                            hintText: 'مثال: 5',
-                            unitLabel: selectedUnit?.name,
-                            controller: _thresholdController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            textInputAction: TextInputAction.done,
-                            validator: (value) {
-                              final text = (value ?? '').trim();
-                              if (text.isEmpty) {
+                          if (!isVariantSelected) ...[
+                            const SizedBox(height: AppSpacing.lg),
+                            LabeledInputField(
+                              key: const ValueKey<String>(
+                                'low-stock-threshold-field',
+                              ),
+                              label: 'حد التنبيه لانخفاض المخزون (اختياري)',
+                              hintText: 'مثال: 5',
+                              unitLabel: selectedUnit?.name,
+                              controller: _thresholdController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              textInputAction: TextInputAction.done,
+                              validator: (value) {
+                                final text = (value ?? '').trim();
+                                if (text.isEmpty) {
+                                  return null;
+                                }
+                                final parsed = ScaledQuantity.tryParseDecimal(
+                                  text,
+                                );
+                                if (parsed == null || parsed.isNegative) {
+                                  return AppErrorMessages
+                                      .quantityMustBeNonNegative;
+                                }
                                 return null;
-                              }
-                              final parsed = ScaledQuantity.tryParseDecimal(
-                                text,
-                              );
-                              if (parsed == null || parsed.isNegative) {
-                                return AppErrorMessages
-                                    .quantityMustBeNonNegative;
-                              }
-                              return null;
-                            },
-                          ),
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),

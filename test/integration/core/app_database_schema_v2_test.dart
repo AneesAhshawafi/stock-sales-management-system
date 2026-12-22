@@ -18,6 +18,8 @@ void main() {
       final appDb = AppDatabase(
         databaseFactory: databaseFactoryFfi,
         databasePath: inMemoryDatabasePath,
+        version: DatabaseSchemaV2.version,
+        onUpgrade: DatabaseSchemaV2.upgrade,
       );
       try {
         final db = await appDb.database;
@@ -79,6 +81,8 @@ void main() {
       final appDb = AppDatabase(
         databaseFactory: databaseFactoryFfi,
         databasePath: inMemoryDatabasePath,
+        version: DatabaseSchemaV2.version,
+        onUpgrade: DatabaseSchemaV2.upgrade,
       );
       try {
         final db = await appDb.database;
@@ -289,10 +293,12 @@ void main() {
         });
         await v1Db.close();
 
-        // 2. Reopen using default v2 AppDatabase -> triggers automatic v1->v2 migration.
+        // 2. Reopen using explicit v2 AppDatabase -> triggers v1->v2 migration.
         final v2Db = AppDatabase(
           databaseFactory: databaseFactoryFfi,
           databasePath: dbPath,
+          version: DatabaseSchemaV2.version,
+          onUpgrade: DatabaseSchemaV2.upgrade,
         );
         final upgraded = await v2Db.open();
 

@@ -47,6 +47,7 @@ class ProductsRepositoryImpl implements ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final createdAtIso = IsoDate.formatTimestamp(createdAt);
@@ -61,6 +62,7 @@ class ProductsRepositoryImpl implements ProductsRepository {
         isActive: isActive,
         createdAtIso: createdAtIso,
         updatedAtIso: updatedAtIso,
+        parentProductId: parentProductId,
         tx: tx,
       );
       final inserted = await getById(id, tx: tx);
@@ -83,6 +85,7 @@ class ProductsRepositoryImpl implements ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final updatedAtIso = IsoDate.formatTimestamp(updatedAt);
@@ -96,6 +99,7 @@ class ProductsRepositoryImpl implements ProductsRepository {
         lowStockThresholdScaled: lowStockThreshold?.scaledValue,
         isActive: isActive,
         updatedAtIso: updatedAtIso,
+        parentProductId: parentProductId,
         tx: tx,
       );
       if (updatedCount == 0) {
@@ -140,6 +144,11 @@ class ProductsRepositoryImpl implements ProductsRepository {
   }
 
   @override
+  Future<bool> hasVariants(int id, {TransactionContext? tx}) {
+    return _dao.hasVariants(id, tx: tx);
+  }
+
+  @override
   Future<bool> hasSaleLines(int id, {TransactionContext? tx}) {
     return _dao.hasSaleLines(id, tx: tx);
   }
@@ -175,6 +184,8 @@ class ProductsRepositoryImpl implements ProductsRepository {
       isActive: (row['is_active']! as int) == 1,
       createdAt: IsoDate.parseTimestamp(row['created_at']! as String),
       updatedAt: IsoDate.parseTimestamp(row['updated_at']! as String),
+      parentProductId: row['parent_product_id'] as int?,
+      parentProductName: row['parent_product_name'] as String?,
     );
   }
 

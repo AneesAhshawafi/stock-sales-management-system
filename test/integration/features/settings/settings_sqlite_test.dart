@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
-import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v3.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/local_user.dart';
 import 'package:stock_sales_management_system/features/settings/data/datasources/settings_dao.dart';
@@ -60,7 +60,7 @@ void main() {
       expect(initial.activeUserId, LocalUser.defaultPrimaryUserId);
       expect(initial.requireReceiptDocument, isFalse);
       expect(initial.currency, 'YER');
-      expect(initial.schemaVersion, DatabaseSchemaV2.version);
+      expect(initial.schemaVersion, DatabaseSchemaV3.version);
       expect(initial.salesWarehouseId, 1);
       expect(initial.enableCentralWorkingDate, isTrue);
       expect(initial.enableOperationDateReminder, isTrue);
