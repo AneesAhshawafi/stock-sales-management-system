@@ -11,6 +11,7 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
 import '../../domain/entities/report_product_balance.dart';
+import '../../domain/entities/report_product_type_filter.dart';
 import '../../domain/repositories/reports_repository.dart';
 import '../datasources/reports_dao.dart';
 
@@ -28,6 +29,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
     String? toLocalDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     int? statsWarehouseId,
     TransactionContext? tx,
   }) async {
@@ -196,13 +198,14 @@ class ReportsRepositoryImpl implements ReportsRepository {
       effectiveStatsWarehouseId,
       tx: tx,
     );
-    // When unfiltered ("الكل"), pass empty productIds so ending stock stats
-    // include ALL active main saleable products in the selected warehouse
-    // rather than only products sold during the period.
+    // When specific productIds are not picked, pass productTypeFilter so "الكل"
+    // includes ALL active main products (saleable + consumable), while
+    // saleableOnly / consumableOnly restrict ending balances to that category.
     final endingRows = await _dao.queryEndingStockBalancesAsOf(
       endInclusive: endInclusive,
       warehouseId: effectiveStatsWarehouseId,
       targetProductIds: productIds,
+      productTypeDbValue: productTypeFilter.dbProductType,
       tx: tx,
     );
     final endingBalances = endingRows
@@ -231,6 +234,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
       closingBalance: runningBalance,
       warehouseName: statsWarehouseName,
       filteredProductIds: Set<int>.unmodifiable(productIds),
+      productTypeFilter: productTypeFilter,
       endingProductBalances: List<ReportProductBalance>.unmodifiable(
         endingBalances,
       ),
@@ -243,6 +247,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
     String? toLocalDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     TransactionContext? tx,
   }) async {
     final parsedFrom = IsoDate.parseDate(localDate);
@@ -257,6 +262,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
       endInclusive: endInclusive,
       warehouseId: warehouseId,
       productIds: productIds,
+      productTypeDbValue: productTypeFilter.dbProductType,
       tx: tx,
     );
     final aggregatedSaleRows = await _dao.queryAggregatedSaleMovementsForDay(
@@ -264,6 +270,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
       endInclusive: endInclusive,
       warehouseId: warehouseId,
       productIds: productIds,
+      productTypeDbValue: productTypeFilter.dbProductType,
       tx: tx,
     );
 
@@ -399,13 +406,14 @@ class ReportsRepositoryImpl implements ReportsRepository {
       warehouseId,
       tx: tx,
     );
-    // When unfiltered ("الكل"), pass empty productIds so ending stock stats
-    // include ALL active main products in the selected warehouse.
+    // When specific productIds are not picked, pass productTypeFilter so "الكل"
+    // includes ALL active main products (saleable + consumable), while
+    // saleableOnly / consumableOnly restrict ending balances to that category.
     final endingRows = await _dao.queryEndingStockBalancesAsOf(
       endInclusive: endInclusive,
       warehouseId: warehouseId,
       targetProductIds: productIds,
-      includeConsumablesWhenUnfiltered: true,
+      productTypeDbValue: productTypeFilter.dbProductType,
       tx: tx,
     );
     final endingBalances = endingRows
@@ -429,6 +437,7 @@ class ReportsRepositoryImpl implements ReportsRepository {
       toDate: formattedTo == formattedFrom ? null : formattedTo,
       warehouseName: scopedWarehouseName,
       filteredProductIds: Set<int>.unmodifiable(productIds),
+      productTypeFilter: productTypeFilter,
       endingProductBalances: List<ReportProductBalance>.unmodifiable(
         endingBalances,
       ),

@@ -15,6 +15,7 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
 import '../../domain/entities/report_product_balance.dart';
+import '../../domain/entities/report_product_type_filter.dart';
 import '../../domain/entities/report_type.dart';
 
 typedef FontAssetLoader = Future<ByteData> Function(String assetPath);
@@ -165,6 +166,10 @@ class PdfReportGenerator {
       subtitleParts.add(
         'مفلتر حسب المنتجات (${report.filteredProductIds.length})',
       );
+    } else if (report.productTypeFilter != ReportProductTypeFilter.all) {
+      subtitleParts.add(
+        'نطاق المنتجات: ${report.productTypeFilter.arabicLabel}',
+      );
     }
     if (report.warehouseName != null) {
       subtitleParts.add('مخزن الباقي: ${report.warehouseName}');
@@ -244,7 +249,9 @@ class PdfReportGenerator {
       'ملخص حركات المخزون والمبيعات المجمعة',
       if (report.warehouseName != null) 'المخزن: ${report.warehouseName}',
       if (report.isProductFiltered)
-        'مفلتر حسب المنتجات (${report.filteredProductIds.length})',
+        'مفلتر حسب المنتجات (${report.filteredProductIds.length})'
+      else if (report.productTypeFilter != ReportProductTypeFilter.all)
+        'نطاق المنتجات: ${report.productTypeFilter.arabicLabel}',
     ];
 
     pdf.addPage(

@@ -3,6 +3,7 @@ import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 
 import '../entities/daily_inventory_report.dart';
+import '../entities/report_product_type_filter.dart';
 import '../repositories/reports_repository.dart';
 
 /// Loads [DailyInventoryReport] for a single local date or `[date]..[toDate]`
@@ -17,6 +18,7 @@ class GetDailyInventoryReportUseCase {
     DateTime? toDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     TransactionContext? tx,
   }) {
     final fromLocal = IsoDate.formatDate(date);
@@ -33,6 +35,7 @@ class GetDailyInventoryReportUseCase {
       toLocalDate: toLocal == fromLocal ? null : toLocal,
       warehouseId: warehouseId,
       productIds: productIds,
+      productTypeFilter: productTypeFilter,
       tx: tx,
     );
   }

@@ -17,6 +17,7 @@ import 'package:stock_sales_management_system/features/reports/data/services/pdf
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_financial_report.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_inventory_report.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_balance.dart';
+import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_type_filter.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/report_type.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/pdf_export_gateway.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/reports_repository.dart';
@@ -39,6 +40,7 @@ class _FakeReportsRepository implements ReportsRepository {
   int? lastWarehouseId;
   int? lastStatsWarehouseId;
   Set<int> lastProductIds = const <int>{};
+  ReportProductTypeFilter lastProductTypeFilter = ReportProductTypeFilter.all;
 
   @override
   Future<DailyFinancialReport> getDailyFinancialReport(
@@ -46,6 +48,7 @@ class _FakeReportsRepository implements ReportsRepository {
     String? toLocalDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     int? statsWarehouseId,
     TransactionContext? tx,
   }) async {
@@ -53,6 +56,7 @@ class _FakeReportsRepository implements ReportsRepository {
     lastFinancialToDate = toLocalDate;
     lastWarehouseId = warehouseId;
     lastProductIds = productIds;
+    lastProductTypeFilter = productTypeFilter;
     lastStatsWarehouseId = statsWarehouseId;
     return financialReport;
   }
@@ -63,12 +67,14 @@ class _FakeReportsRepository implements ReportsRepository {
     String? toLocalDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     TransactionContext? tx,
   }) async {
     lastInventoryDate = localDate;
     lastInventoryToDate = toLocalDate;
     lastWarehouseId = warehouseId;
     lastProductIds = productIds;
+    lastProductTypeFilter = productTypeFilter;
     return inventoryReport;
   }
 }

@@ -13,6 +13,7 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/movement_direction.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
+import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_type_filter.dart';
 
 class _TestRootDirectoryProvider implements AppRootDirectoryProvider {
   const _TestRootDirectoryProvider(this.directory);
@@ -396,6 +397,16 @@ void main() {
       'created_at': '2026-12-01T08:00:00.000',
       'updated_at': '2026-12-01T08:00:00.000',
     });
+    // Consumable main product in Branch to verify all/saleable/consumable filters.
+    final bagsId = await db.insert(DbTables.products, <String, Object?>{
+      'name': 'أكياس تغليف',
+      'product_type': 'consumable',
+      'unit_id': unitId,
+      'selling_price_minor': null,
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+      'updated_at': '2026-12-01T08:00:00.000',
+    });
 
     final branchId = await db.insert(DbTables.warehouses, <String, Object?>{
       'name': 'فرع عدن',
@@ -436,6 +447,24 @@ void main() {
       'movement_id': mBranchOilOpen,
       'product_id': oilId,
       'quantity': 15000,
+    });
+    final mBranchBagsReceipt = await db.insert(
+      DbTables.stockMovements,
+      <String, Object?>{
+        'movement_type': 'receipt',
+        'direction': 'in',
+        'warehouse_id': branchId,
+        'occurred_at': '2026-12-04T08:45:00.000',
+        'description': 'توريد أكياس',
+        'created_by': 1,
+        'status': 'posted',
+        'created_at': '2026-12-04T08:45:00.000',
+      },
+    );
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': mBranchBagsReceipt,
+      'product_id': bagsId,
+      'quantity': 30000,
     });
 
     // Transfer from Warehouse 1 -> Branch (Dec 4): 8 sugar.
@@ -588,15 +617,43 @@ void main() {
     );
 
     // Unfiltered ("الكل") financial report returns ending balances for ALL
-    // active main saleable products in Branch, including unsold `زيت طبخ`.
+    // active main products in Branch (both saleable AND consumable).
     expect(
       finRange.endingProductBalances.map((b) => b.productId).toSet(),
-      <int>{sugarId, teaId, oilId},
+      <int>{sugarId, teaId, oilId, bagsId},
     );
     final oilEndStats = finRange.endingProductBalances.firstWhere(
       (b) => b.productId == oilId,
     );
     expect(oilEndStats.remainingBalance, ScaledQuantity.fromInt(15));
+    final bagsEndStats = finRange.endingProductBalances.firstWhere(
+      (b) => b.productId == bagsId,
+    );
+    expect(bagsEndStats.remainingBalance, ScaledQuantity.fromInt(30));
+
+    // Saleable-only financial report excludes consumables from ending balances.
+    final finSaleableOnly = await getFinancial(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      productTypeFilter: ReportProductTypeFilter.saleableOnly,
+      statsWarehouseId: branchId,
+    );
+    expect(
+      finSaleableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{sugarId, teaId, oilId},
+    );
+
+    // Consumable-only financial report shows only consumables in ending balances.
+    final finConsumableOnly = await getFinancial(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      productTypeFilter: ReportProductTypeFilter.consumableOnly,
+      statsWarehouseId: branchId,
+    );
+    expect(
+      finConsumableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{bagsId},
+    );
 
     final sugarEndStats = finRange.endingProductBalances.firstWhere(
       (b) => b.productId == sugarId,
@@ -643,5 +700,43 @@ void main() {
       invBranch.endingProductBalances.single.remainingBalance,
       ScaledQuantity.fromInt(6),
     );
+
+    // 4) Inventory report productTypeFilter (all / saleableOnly / consumableOnly):
+    final invAll = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+    );
+    expect(invAll.endingProductBalances.map((b) => b.productId).toSet(), <int>{
+      sugarId,
+      teaId,
+      oilId,
+      bagsId,
+    });
+
+    final invSaleableOnly = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+      productTypeFilter: ReportProductTypeFilter.saleableOnly,
+    );
+    expect(
+      invSaleableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{sugarId, teaId, oilId},
+    );
+    expect(invSaleableOnly.entries.any((e) => e.productId == bagsId), isFalse);
+
+    final invConsumableOnly = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+      productTypeFilter: ReportProductTypeFilter.consumableOnly,
+    );
+    expect(
+      invConsumableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{bagsId},
+    );
+    expect(invConsumableOnly.entries, hasLength(1));
+    expect(invConsumableOnly.entries.single.productId, bagsId);
   });
 }

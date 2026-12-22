@@ -3,6 +3,7 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
 
 import 'report_product_balance.dart';
+import 'report_product_type_filter.dart';
 
 /// A single row in [DailyInventoryReport].
 ///
@@ -106,6 +107,7 @@ class DailyInventoryReport {
     this.toDate,
     this.warehouseName,
     this.filteredProductIds = const <int>{},
+    this.productTypeFilter = ReportProductTypeFilter.all,
     this.endingProductBalances = const <ReportProductBalance>[],
   });
 
@@ -120,6 +122,9 @@ class DailyInventoryReport {
 
   /// Selected product IDs when filtered.
   final Set<int> filteredProductIds;
+
+  /// Selected product category scope (all / saleable only / consumable only).
+  final ReportProductTypeFilter productTypeFilter;
 
   /// Remaining stock balances as of [effectiveEndDate].
   final List<ReportProductBalance> endingProductBalances;
@@ -144,6 +149,7 @@ class DailyInventoryReport {
           other.toDate == toDate &&
           other.warehouseName == warehouseName &&
           _setEquals(other.filteredProductIds, filteredProductIds) &&
+          other.productTypeFilter == productTypeFilter &&
           _listEquals(other.endingProductBalances, endingProductBalances) &&
           _listEquals(other.entries, entries);
 
@@ -153,6 +159,7 @@ class DailyInventoryReport {
     toDate,
     warehouseName,
     Object.hashAll(filteredProductIds),
+    productTypeFilter,
     Object.hashAll(endingProductBalances),
     Object.hashAll(entries),
   );

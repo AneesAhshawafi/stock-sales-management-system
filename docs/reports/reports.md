@@ -13,7 +13,7 @@
 ## 2. خريطة الملفات الكاملة (Exact File Map)
 - **DI (`lib/core/di/`):** `reports_providers.dart`
 - **Domain (`lib/features/reports/domain/`):**
-  - `entities/`: `daily_financial_report.dart` (`ReportSaleLine`, `DailyFinancialEntry`, `DailyFinancialReport`), `daily_inventory_report.dart` (`DailyInventoryEntry`, `DailyInventoryReport`), `report_product_balance.dart` (`ReportProductBalance`), `report_type.dart`
+  - `entities/`: `daily_financial_report.dart` (`ReportSaleLine`, `DailyFinancialEntry`, `DailyFinancialReport`), `daily_inventory_report.dart` (`DailyInventoryEntry`, `DailyInventoryReport`), `report_product_balance.dart` (`ReportProductBalance`), `report_product_type_filter.dart` (`ReportProductTypeFilter`), `report_type.dart`
   - `repositories/`: `reports_repository.dart`, `pdf_export_gateway.dart`
   - `usecases/`: `get_daily_financial_report_usecase.dart`, `get_daily_inventory_report_usecase.dart`, `export_report_pdf_usecase.dart`
 - **Data (`lib/features/reports/data/`):**
@@ -38,6 +38,7 @@
 
 ### 4.1 الكيانات
 - **`ReportType`:** `dailyFinancial` (`'التقرير المالي اليومي'`), `dailyInventory` (`'تقرير حركة المخزون اليومي'`).
+- **`ReportProductTypeFilter`:** `all` (`'الكل'` — يشمل جميع الأصناف الرئيسية القابلة للبيع والاستهلاكية)، `saleableOnly` (`'كل المنتجات القابلة للبيع'`)، `consumableOnly` (`'كل المنتجات الاستهلاكية'`).
 - **`ReportProductBalance`:** `{int productId, String productName, String unitName, ScaledQuantity remainingBalance, int? warehouseId, String? warehouseName}` (الرصيد المتبقي حتى نهاية `effectiveEndDate`).
 - **`DailyFinancialReport`:** `{date, toDate?, currency, openingDayBalance, entries, closingBalance, warehouseName?, filteredProductIds, endingProductBalances}` + `periodLabel`, `effectiveEndDate`, `isSingleDay`, `isProductFiltered`, `totalIncoming`, `totalOutgoing`.
   - كل `DailyFinancialEntry`: `{id, occurredAt, transactionType, direction, status, description, amount, balanceBefore, balanceAfter, operatorName, invoiceNumber?, saleId?, saleLines, attachmentRelativePath?, attachmentRelativePaths}` مع `effectiveAttachmentPaths`. تُحسب الأرصدة التراكمية بترتيب تصاعدي زمنياً ثم تُرجَع `entries` مرتبةً **الأحدث أولاً**. وعند تصفية التقرير بمنتجات رئيسية تطابق سطور المبيعات كلاً من المنتج الرئيسي وجميع أصنافه الفرعية عبر `COALESCE(p.parent_product_id, p.id)`. وعند `transactionType == CashTransactionType.sale` وتوفر `saleLines` يُصاغ `description` مجمّعاً حسب (المنتج، سعر الوحدة) مثل `"دجاج وسط (50 حبة بسعر 5,000 ر.ي)، دجاج وسط (60 حبة بسعر 4,000 ر.ي)"` مع جمع الكميات لنفس السعر.
@@ -73,8 +74,8 @@
   4. `الوحدة`
   5. `الاتجاه` (`وارد`/`صادر`)
   6. `الوصف`
-- **تحسين تجربة الفلاتر في `ReportsScreen`:** بطاقة الإعدادات مقسّمة إلى 3 خطوات (نوع التقرير، الفترة الزمنية مع اختصارات `اليوم`/`أمس`/`آخر 7 أيام`/`هذا الشهر` وإظهار التاريخ الفعلي دائماً، المخزن والمنتجات عبر `ChoiceChip`s عندما `<= 4` مخازن وقائمة منسدلة بمفتاح `ValueKey` متغيّر عند `> 4` مخازن مع نص يوضح دور المخزن وتمييز لوني تحذيري عند اختيار غير المخزن الرئيسي)، وسطر تأكيد نطاق التصدير فوق أزرار PDF، وشريط `_ActiveReportScopeBanner` ثابت فوق النتائج مع زر `إعادة ضبط`.
-- **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` في PDF و`_EndingStockBalancesCard` في التطبيق):** يظهر في **أعلى التقرير** (مباشرة بعد بطاقة الملخص وقبل قائمة/جدول الحركات) ويعرض بطاقات ملوّنة واضحة (`أحمر` عند النفاد `<= 0`، `كهرماني` للرصيد المنخفض `<= 5`، `زمردي/تركوازي` للمتوفر `> 5`) محسوبة زمنياً حتى نهاية `toDate`. عند اختيار «الكل» (`productIds.isEmpty`) تُعرض أرصدة **جميع الأصناف الرئيسية النشطة** في المخزن المحدد (الأصناف القابلة للبيع في التقرير المالي، وجميع الأصناف الرئيسية بما فيها المستهلكات في تقرير المخزون) حتى لو لم تتحرك خلال الفترة، مع استبعاد الأصناف الفرعية من قائمة الفلترة `reportsFilterProductsProvider` ومن بطاقات الباقي.
+- **تحسين تجربة الفلاتر في `ReportsScreen`:** بطاقة الإعدادات مقسّمة إلى 4 خطوات (نوع التقرير، الفترة الزمنية مع اختصارات `اليوم`/`أمس`/`آخر 7 أيام`/`هذا الشهر` وإظهار التاريخ الفعلي دائماً، المخزن عبر `ChoiceChip`s عندما `<= 4` مخازن وقائمة منسدلة بمفتاح `ValueKey` متغيّر عند `> 4` مخازن، ونطاق المنتجات بـ 3 شرائح سريعة `الكل` / `كل المنتجات القابلة للبيع` / `كل المنتجات الاستهلاكية` بالإضافة إلى زر تحديد منتجات رئيسية معينة)، وسطر تأكيد نطاق التصدير فوق أزرار PDF، وشريط `_ActiveReportScopeBanner` ثابت فوق النتائج مع زر `إعادة ضبط`.
+- **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` في PDF و`_EndingStockBalancesCard` في التطبيق):** يظهر في **أعلى التقرير** (مباشرة بعد بطاقة الملخص وقبل قائمة/جدول الحركات) ويعرض بطاقات ملوّنة واضحة (`أحمر` عند النفاد `<= 0`، `كهرماني` للرصيد المنخفض `<= 5`، `زمردي/تركوازي` للمتوفر `> 5`) محسوبة زمنياً حتى نهاية `toDate`. عند اختيار «الكل» (`ReportProductTypeFilter.all` مع `productIds.isEmpty`) تُعرض أرصدة **جميع الأصناف الرئيسية النشطة (القابلة للبيع والاستهلاكية معاً)** في المخزن المحدد حتى لو لم تتحرك خلال الفترة؛ وعند اختيار `saleableOnly` أو `consumableOnly` تُقيّد البطاقات (وكذلك حركات تقرير المخزون) بذلك النوع، مع استبعاد الأصناف الفرعية من قائمة الفلترة `reportsFilterProductsProvider` ومن بطاقات الباقي.
 - **ملحق المستندات (`_buildAttachmentsAppendix`):** يحمّل كافة صور `effectiveAttachmentPaths` لعمليات الفترة مع حماية فك ترميز الصور (`_tryDecodeImage`) لتجنب تعطل PDF بسبب أي ملف تالف.
 
 ---
@@ -85,7 +86,7 @@
   - `reportFilterProvider` (`NotifierProvider<ReportFilterNotifier, ReportsFilterState>`): يحفظ نطاق التاريخ `fromDate`/`toDate`، نوع التقرير، المخزن، والمنتجات المختارة بشكل مستقل فلا يضيع التاريخ عند تحديث البيانات أو العودة من المعاينة.
   - `reportsControllerProvider` (`AsyncNotifierProvider<ReportsController, ReportsViewState>`): يراقب `inventoryVersionProvider`, `cashboxVersionProvider`, `salesVersionProvider`, `settingsVersionProvider`, `warehousesVersionProvider`, `catalogVersionProvider`, و`reportFilterProvider` (بالإضافة إلى `selectedInventoryWarehouseIdProvider` كافتراضي لإحصائية الباقي ما لم يبدّله المستخدم).
   - `reportsWarehousesProvider`, `reportsFilterProductsProvider`.
-  - دوال التحكم: `setDate`, `setFromDate`, `setToDate`, `setDateRange`, `setReportType`, `setWarehouseId`, `setProductIds`, `clearProductIds`, `resetFilters`, `refreshReport`, `buildPreviewPdfBytes` (`share: false`), `exportPdf` (`share: true`).
+  - دوال التحكم: `setDate`, `setFromDate`, `setToDate`, `setDateRange`, `setReportType`, `setWarehouseId`, `setProductIds`, `setProductTypeFilter`, `clearProductIds`, `resetFilters`, `refreshReport`, `buildPreviewPdfBytes` (`share: false`), `exportPdf` (`share: true`).
 
 ---
 

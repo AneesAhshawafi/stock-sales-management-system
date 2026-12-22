@@ -12,6 +12,7 @@ import 'package:stock_sales_management_system/features/products_units/domain/ent
 
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
+import '../../domain/entities/report_product_type_filter.dart';
 import '../../domain/entities/report_type.dart';
 
 Duration? _noRetry(int retryCount, Object error) => null;
@@ -29,6 +30,7 @@ class ReportsFilterState {
     required this.selectedType,
     this.warehouseId,
     this.productIds = const <int>{},
+    this.productTypeFilter = ReportProductTypeFilter.all,
     this.useDefaultInventoryWarehouse = true,
   });
 
@@ -37,6 +39,7 @@ class ReportsFilterState {
   final ReportType selectedType;
   final int? warehouseId;
   final Set<int> productIds;
+  final ReportProductTypeFilter productTypeFilter;
   final bool useDefaultInventoryWarehouse;
 
   bool get isSingleDay =>
@@ -51,6 +54,7 @@ class ReportsFilterState {
     int? warehouseId,
     bool clearWarehouseId = false,
     Set<int>? productIds,
+    ReportProductTypeFilter? productTypeFilter,
     bool? useDefaultInventoryWarehouse,
   }) {
     return ReportsFilterState(
@@ -59,6 +63,7 @@ class ReportsFilterState {
       selectedType: selectedType ?? this.selectedType,
       warehouseId: clearWarehouseId ? null : (warehouseId ?? this.warehouseId),
       productIds: productIds ?? this.productIds,
+      productTypeFilter: productTypeFilter ?? this.productTypeFilter,
       useDefaultInventoryWarehouse:
           useDefaultInventoryWarehouse ?? this.useDefaultInventoryWarehouse,
     );
@@ -124,6 +129,13 @@ class ReportFilterNotifier extends Notifier<ReportsFilterState> {
     state = state.copyWith(productIds: Set<int>.unmodifiable(productIds));
   }
 
+  void setProductTypeFilter(ReportProductTypeFilter productTypeFilter) {
+    state = state.copyWith(
+      productTypeFilter: productTypeFilter,
+      productIds: const <int>{},
+    );
+  }
+
   void clearProductIds() {
     state = state.copyWith(productIds: const <int>{});
   }
@@ -174,6 +186,7 @@ class ReportsViewState {
     this.warehouseId,
     this.statsWarehouseId,
     this.productIds = const <int>{},
+    this.productTypeFilter = ReportProductTypeFilter.all,
     this.financialReport,
     this.inventoryReport,
     this.isExporting = false,
@@ -185,6 +198,7 @@ class ReportsViewState {
   final int? warehouseId;
   final int? statsWarehouseId;
   final Set<int> productIds;
+  final ReportProductTypeFilter productTypeFilter;
   final DailyFinancialReport? financialReport;
   final DailyInventoryReport? inventoryReport;
   final bool isExporting;
@@ -203,6 +217,7 @@ class ReportsViewState {
     int? warehouseId,
     int? statsWarehouseId,
     Set<int>? productIds,
+    ReportProductTypeFilter? productTypeFilter,
     DailyFinancialReport? financialReport,
     DailyInventoryReport? inventoryReport,
     bool? isExporting,
@@ -215,6 +230,7 @@ class ReportsViewState {
       warehouseId: warehouseId ?? this.warehouseId,
       statsWarehouseId: statsWarehouseId ?? this.statsWarehouseId,
       productIds: productIds ?? this.productIds,
+      productTypeFilter: productTypeFilter ?? this.productTypeFilter,
       financialReport: clearReports
           ? null
           : (financialReport ?? this.financialReport),
@@ -269,6 +285,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
           filter.fromDate,
           toDate: filter.toDate,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
           statsWarehouseId: statsWarehouseId,
         );
         return ReportsViewState(
@@ -278,6 +295,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
           warehouseId: filter.warehouseId,
           statsWarehouseId: statsWarehouseId,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
           financialReport: report,
         );
       case ReportType.dailyInventory:
@@ -294,6 +312,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
           toDate: filter.toDate,
           warehouseId: inventoryWarehouseId,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
         );
         return ReportsViewState(
           fromDate: filter.fromDate,
@@ -302,6 +321,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
           warehouseId: inventoryWarehouseId,
           statsWarehouseId: statsWarehouseId,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
           inventoryReport: report,
         );
     }
@@ -335,6 +355,14 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
     ref.read(reportFilterProvider.notifier).setProductIds(productIds);
   }
 
+  Future<void> setProductTypeFilter(
+    ReportProductTypeFilter productTypeFilter,
+  ) async {
+    ref
+        .read(reportFilterProvider.notifier)
+        .setProductTypeFilter(productTypeFilter);
+  }
+
   Future<void> clearProductIds() async {
     ref.read(reportFilterProvider.notifier).clearProductIds();
   }
@@ -366,6 +394,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
             ? current.warehouseId
             : null,
         productIds: current.productIds,
+        productTypeFilter: current.productTypeFilter,
         statsWarehouseId: current.statsWarehouseId,
         type: current.selectedType,
         share: false,
@@ -396,6 +425,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
             ? current.warehouseId
             : null,
         productIds: current.productIds,
+        productTypeFilter: current.productTypeFilter,
         statsWarehouseId: current.statsWarehouseId,
         type: current.selectedType,
         share: true,

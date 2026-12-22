@@ -5,6 +5,7 @@ import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 
 import '../entities/daily_financial_report.dart';
 import '../entities/daily_inventory_report.dart';
+import '../entities/report_product_type_filter.dart';
 import '../entities/report_type.dart';
 import '../repositories/pdf_export_gateway.dart';
 import '../repositories/reports_repository.dart';
@@ -26,6 +27,7 @@ class ExportReportPdfUseCase {
     DateTime? toDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     int? statsWarehouseId,
     required ReportType type,
     bool share = true,
@@ -46,6 +48,7 @@ class ExportReportPdfUseCase {
           toLocalDate: toLocal == fromLocal ? null : toLocal,
           warehouseId: warehouseId,
           productIds: productIds,
+          productTypeFilter: productTypeFilter,
           statsWarehouseId: statsWarehouseId,
         );
         return exportFinancialReport(report, share: share);
@@ -55,6 +58,7 @@ class ExportReportPdfUseCase {
           toLocalDate: toLocal == fromLocal ? null : toLocal,
           warehouseId: warehouseId,
           productIds: productIds,
+          productTypeFilter: productTypeFilter,
         );
         return exportInventoryReport(report, share: share);
     }

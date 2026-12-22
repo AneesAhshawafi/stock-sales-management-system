@@ -16,10 +16,12 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import 'package:stock_sales_management_system/features/inventory/domain/entities/warehouse.dart';
 import 'package:stock_sales_management_system/features/inventory/presentation/providers/inventory_providers.dart';
 import 'package:stock_sales_management_system/features/products_units/domain/entities/product.dart';
+import 'package:stock_sales_management_system/features/products_units/domain/entities/product_type.dart';
 
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
 import '../../domain/entities/report_product_balance.dart';
+import '../../domain/entities/report_product_type_filter.dart';
 import '../../domain/entities/report_type.dart';
 import '../providers/reports_controller.dart';
 import 'report_pdf_preview_screen.dart';
@@ -177,7 +179,8 @@ class ReportsScreen extends ConsumerWidget {
     final hasCustomFilters =
         !isDefaultDateRange ||
         isNonDefaultWarehouse ||
-        filter.productIds.isNotEmpty;
+        filter.productIds.isNotEmpty ||
+        filter.productTypeFilter != ReportProductTypeFilter.all;
 
     return AsyncOperationOverlay(
       isBusy: isExporting,
@@ -212,6 +215,9 @@ class ReportsScreen extends ConsumerWidget {
                 onWarehouseChanged: (warehouseId) => ref
                     .read(reportsControllerProvider.notifier)
                     .setWarehouseId(warehouseId),
+                onProductTypeFilterChanged: (productTypeFilter) => ref
+                    .read(reportsControllerProvider.notifier)
+                    .setProductTypeFilter(productTypeFilter),
                 onPickProducts: products.isEmpty
                     ? null
                     : () => _pickProductsFilter(
@@ -272,7 +278,7 @@ class ReportsScreen extends ConsumerWidget {
                 data: (viewState) => MotionStateSwitcher(
                   child: KeyedSubtree(
                     key: ValueKey<String>(
-                      '${viewState.selectedType.name}_${IsoDate.formatDate(viewState.fromDate)}_${IsoDate.formatDate(viewState.toDate)}_${viewState.warehouseId}_${viewState.productIds.join(',')}',
+                      '${viewState.selectedType.name}_${IsoDate.formatDate(viewState.fromDate)}_${IsoDate.formatDate(viewState.toDate)}_${viewState.warehouseId}_${viewState.productTypeFilter.name}_${viewState.productIds.join(',')}',
                     ),
                     child: viewState.selectedType == ReportType.dailyFinancial
                         ? _FinancialReportPreview(
@@ -308,6 +314,7 @@ class _ReportControlsCard extends StatelessWidget {
     required this.onApplyDateRange,
     required this.onTypeChanged,
     required this.onWarehouseChanged,
+    required this.onProductTypeFilterChanged,
     required this.onPickProducts,
     required this.onRemoveProduct,
     required this.onClearProducts,
@@ -330,6 +337,7 @@ class _ReportControlsCard extends StatelessWidget {
   final void Function(DateTime from, DateTime to) onApplyDateRange;
   final ValueChanged<ReportType> onTypeChanged;
   final ValueChanged<int?> onWarehouseChanged;
+  final ValueChanged<ReportProductTypeFilter> onProductTypeFilterChanged;
   final VoidCallback? onPickProducts;
   final ValueChanged<int> onRemoveProduct;
   final VoidCallback? onClearProducts;
@@ -366,9 +374,11 @@ class _ReportControlsCard extends StatelessWidget {
     final periodText = filter.isSingleDay
         ? fromDateStr
         : '$fromDateStr ← $toDateStr';
-    final productsSuffix = filter.productIds.isEmpty
-        ? ''
-        : ' • ${filter.productIds.length} منتجات';
+    final productsSuffix = filter.productIds.isNotEmpty
+        ? ' • ${filter.productIds.length} منتجات'
+        : (filter.productTypeFilter != ReportProductTypeFilter.all
+              ? ' • ${filter.productTypeFilter.arabicLabel}'
+              : '');
 
     return AppCard(
       child: Column(
@@ -573,6 +583,53 @@ class _ReportControlsCard extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: AppSpacing.md),
+          const _FilterStepHeader(number: '4', label: 'نطاق المنتجات'),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: <Widget>[
+              _QuickFilterChip(
+                key: const Key('reports_product_type_all'),
+                label: ReportProductTypeFilter.all.arabicLabel,
+                icon: LucideIcons.layers,
+                selected:
+                    filter.productIds.isEmpty &&
+                    filter.productTypeFilter == ReportProductTypeFilter.all,
+                onTap: () =>
+                    onProductTypeFilterChanged(ReportProductTypeFilter.all),
+              ),
+              _QuickFilterChip(
+                key: const Key('reports_product_type_saleable'),
+                label: ReportProductTypeFilter.saleableOnly.arabicLabel,
+                icon: LucideIcons.shoppingBag,
+                selected:
+                    filter.productIds.isEmpty &&
+                    filter.productTypeFilter ==
+                        ReportProductTypeFilter.saleableOnly,
+                selectedColor: AppColors.warning,
+                selectedSurface: AppColors.warningSurface,
+                onTap: () => onProductTypeFilterChanged(
+                  ReportProductTypeFilter.saleableOnly,
+                ),
+              ),
+              _QuickFilterChip(
+                key: const Key('reports_product_type_consumable'),
+                label: ReportProductTypeFilter.consumableOnly.arabicLabel,
+                icon: LucideIcons.package,
+                selected:
+                    filter.productIds.isEmpty &&
+                    filter.productTypeFilter ==
+                        ReportProductTypeFilter.consumableOnly,
+                selectedColor: AppColors.warning,
+                selectedSurface: AppColors.warningSurface,
+                onTap: () => onProductTypeFilterChanged(
+                  ReportProductTypeFilter.consumableOnly,
+                ),
+              ),
+            ],
+          ),
           if (products.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
             Row(
@@ -584,7 +641,7 @@ class _ReportControlsCard extends StatelessWidget {
                     icon: const Icon(LucideIcons.filter, size: 16),
                     label: Text(
                       filter.productIds.isEmpty
-                          ? 'تصفية حسب المنتجات (الكل)'
+                          ? 'تصفية حسب منتجات محددة (${filter.productTypeFilter.arabicLabel})'
                           : 'المنتجات المحددة (${filter.productIds.length})',
                     ),
                   ),
@@ -871,6 +928,12 @@ class _ActiveReportScopeBanner extends StatelessWidget {
                 _ScopePill(
                   icon: LucideIcons.filter,
                   text: '${filter.productIds.length} منتجات محددة',
+                  color: AppColors.warning,
+                )
+              else if (filter.productTypeFilter != ReportProductTypeFilter.all)
+                _ScopePill(
+                  icon: LucideIcons.filter,
+                  text: filter.productTypeFilter.arabicLabel,
                   color: AppColors.warning,
                 ),
             ],
@@ -1565,9 +1628,11 @@ class _ProductFilterDialogState extends State<_ProductFilterDialog> {
                     dense: true,
                     controlAffinity: ListTileControlAffinity.leading,
                     title: Text(product.name),
-                    subtitle: product.unitName != null
-                        ? Text(product.unitName!)
-                        : null,
+                    subtitle: Text(
+                      '${product.unitName ?? ''}'
+                      '${product.unitName != null ? ' • ' : ''}'
+                      '${product.productType == ProductType.saleable ? 'قابل للبيع' : 'استهلاكي'}',
+                    ),
                     onChanged: (next) {
                       setState(() {
                         if (next == true) {

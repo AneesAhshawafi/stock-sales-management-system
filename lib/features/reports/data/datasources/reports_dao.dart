@@ -225,12 +225,13 @@ class ReportsDao {
 
   /// Fetches individual non-sale stock movement lines (`opening`, `receipt`,
   /// `issue`, `transfer`, `correction`) for `[startInclusive, endInclusive]`,
-  /// optionally scoped by [warehouseId] and [productIds].
+  /// optionally scoped by [warehouseId], [productIds], and [productTypeDbValue].
   Future<List<Map<String, Object?>>> queryNonSaleStockMovementsForDay({
     required String startInclusive,
     required String endInclusive,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    String? productTypeDbValue,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -250,6 +251,9 @@ class ReportsDao {
         ' AND COALESCE(p.parent_product_id, l.product_id) IN ($placeholders)',
       );
       args.addAll(list);
+    } else if (productTypeDbValue != null) {
+      extraClauses.write(' AND p.product_type = ?');
+      args.add(productTypeDbValue);
     }
 
     return executor.rawQuery('''
@@ -286,13 +290,14 @@ class ReportsDao {
   }
 
   /// Fetches `sale` stock movements aggregated per `(product_id, created_by)`
-  /// for `[startInclusive, endInclusive]`, optionally scoped by [warehouseId]
-  /// and [productIds].
+  /// for `[startInclusive, endInclusive]`, optionally scoped by [warehouseId],
+  /// [productIds], and [productTypeDbValue].
   Future<List<Map<String, Object?>>> queryAggregatedSaleMovementsForDay({
     required String startInclusive,
     required String endInclusive,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    String? productTypeDbValue,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -310,6 +315,9 @@ class ReportsDao {
         ' AND COALESCE(p.parent_product_id, l.product_id) IN ($placeholders)',
       );
       args.addAll(list);
+    } else if (productTypeDbValue != null) {
+      extraClauses.write(' AND p.product_type = ?');
+      args.add(productTypeDbValue);
     }
 
     return executor.rawQuery('''
@@ -336,13 +344,14 @@ class ReportsDao {
   }
 
   /// Computes exact remaining stock balances up to and including [endInclusive]
-  /// for [targetProductIds] (or active saleable products when [targetProductIds]
-  /// is empty) in [warehouseId] (or across all warehouses when null).
+  /// for [targetProductIds] (or active main products matching [productTypeDbValue]
+  /// — all active main products when `null` — when [targetProductIds] is empty)
+  /// in [warehouseId] (or across all warehouses when null).
   Future<List<Map<String, Object?>>> queryEndingStockBalancesAsOf({
     required String endInclusive,
     int? warehouseId,
     Set<int> targetProductIds = const <int>{},
-    bool includeConsumablesWhenUnfiltered = false,
+    String? productTypeDbValue,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -399,12 +408,13 @@ class ReportsDao {
           'WHERE p.id IN (SELECT COALESCE(parent_product_id, id) '
           'FROM ${DbTables.products} WHERE id IN ($placeholders))';
       args.addAll(list);
-    } else if (includeConsumablesWhenUnfiltered) {
-      whereSql = 'WHERE p.is_active = 1 AND p.parent_product_id IS NULL';
-    } else {
+    } else if (productTypeDbValue != null) {
       whereSql =
-          "WHERE p.is_active = 1 AND p.product_type = 'saleable' "
+          'WHERE p.is_active = 1 AND p.product_type = ? '
           'AND p.parent_product_id IS NULL';
+      args.add(productTypeDbValue);
+    } else {
+      whereSql = 'WHERE p.is_active = 1 AND p.parent_product_id IS NULL';
     }
 
     return executor.rawQuery('''
