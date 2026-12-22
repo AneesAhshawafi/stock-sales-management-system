@@ -73,10 +73,8 @@
   4. `الوحدة`
   5. `الاتجاه` (`وارد`/`صادر`)
   6. `الوصف`
-- **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` — ظاهر من اليمين لليسار):**
-  1. `المنتج`
-  2. `الوحدة`
-  3. `الكمية المتبقية` (محسوبة زمنياً حتى نهاية `toDate` عبر `ReportsDao.queryEndingStockBalancesAsOf`، مع استبعاد الأصناف الفرعية عند عدم الفلترة وحلّ معرّف أي صنف فرعي مفلتر/مباع إلى `parent_product_id` لعرض الرصيد الحقيقي للمنتج الأب)
+- **تحسين تجربة الفلاتر في `ReportsScreen`:** بطاقة الإعدادات مقسّمة إلى 3 خطوات (نوع التقرير، الفترة الزمنية مع اختصارات `اليوم`/`أمس`/`آخر 7 أيام`/`هذا الشهر` وإظهار التاريخ الفعلي دائماً، المخزن والمنتجات عبر `ChoiceChip`s عندما `<= 4` مخازن وقائمة منسدلة بمفتاح `ValueKey` متغيّر عند `> 4` مخازن مع نص يوضح دور المخزن وتمييز لوني تحذيري عند اختيار غير المخزن الرئيسي)، وسطر تأكيد نطاق التصدير فوق أزرار PDF، وشريط `_ActiveReportScopeBanner` ثابت فوق النتائج مع زر `إعادة ضبط`.
+- **قسم إحصائيات الباقي (`_buildEndingStockBalancesSection` في PDF و`_EndingStockBalancesCard` في التطبيق):** يعرض بطاقات ملوّنة واضحة بدلاً من جدول (`أحمر` عند النفاد `<= 0`، `كهرماني` للرصيد المنخفض `<= 5`، `زمردي/تركوازي` للمتوفر `> 5`) محسوبة زمنياً حتى نهاية `toDate` مع استبعاد الأصناف الفرعية عند عدم الفلترة وحلّ معرّف أي صنف فرعي مفلتر/مباع إلى `parent_product_id` لعرض الرصيد الحقيقي للمنتج الأب.
 - **ملحق المستندات (`_buildAttachmentsAppendix`):** يحمّل كافة صور `effectiveAttachmentPaths` لعمليات الفترة مع حماية فك ترميز الصور (`_tryDecodeImage`) لتجنب تعطل PDF بسبب أي ملف تالف.
 
 ---
@@ -87,7 +85,7 @@
   - `reportFilterProvider` (`NotifierProvider<ReportFilterNotifier, ReportsFilterState>`): يحفظ نطاق التاريخ `fromDate`/`toDate`، نوع التقرير، المخزن، والمنتجات المختارة بشكل مستقل فلا يضيع التاريخ عند تحديث البيانات أو العودة من المعاينة.
   - `reportsControllerProvider` (`AsyncNotifierProvider<ReportsController, ReportsViewState>`): يراقب `inventoryVersionProvider`, `cashboxVersionProvider`, `salesVersionProvider`, `settingsVersionProvider`, `warehousesVersionProvider`, `catalogVersionProvider`, و`reportFilterProvider` (بالإضافة إلى `selectedInventoryWarehouseIdProvider` كافتراضي لإحصائية الباقي ما لم يبدّله المستخدم).
   - `reportsWarehousesProvider`, `reportsFilterProductsProvider`.
-  - دوال التحكم: `setDate`, `setFromDate`, `setToDate`, `setDateRange`, `setReportType`, `setWarehouseId`, `setProductIds`, `clearProductIds`, `refreshReport`, `buildPreviewPdfBytes` (`share: false`), `exportPdf` (`share: true`).
+  - دوال التحكم: `setDate`, `setFromDate`, `setToDate`, `setDateRange`, `setReportType`, `setWarehouseId`, `setProductIds`, `clearProductIds`, `resetFilters`, `refreshReport`, `buildPreviewPdfBytes` (`share: false`), `exportPdf` (`share: true`).
 
 ---
 

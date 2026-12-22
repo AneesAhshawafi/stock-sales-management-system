@@ -127,6 +127,17 @@ class ReportFilterNotifier extends Notifier<ReportsFilterState> {
   void clearProductIds() {
     state = state.copyWith(productIds: const <int>{});
   }
+
+  void resetFilters() {
+    final now = ref.read(clockProvider).now();
+    final today = _normalizeDay(now);
+    state = ReportsFilterState(
+      fromDate: today,
+      toDate: today,
+      selectedType: state.selectedType,
+      useDefaultInventoryWarehouse: true,
+    );
+  }
 }
 
 final reportFilterProvider =
@@ -323,6 +334,10 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
 
   Future<void> clearProductIds() async {
     ref.read(reportFilterProvider.notifier).clearProductIds();
+  }
+
+  Future<void> resetFilters() async {
+    ref.read(reportFilterProvider.notifier).resetFilters();
   }
 
   Future<void> refreshReport() async {

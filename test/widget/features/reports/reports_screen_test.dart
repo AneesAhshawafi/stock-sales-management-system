@@ -257,10 +257,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Default financial report preview.
-      expect(find.text('التقرير المالي اليومي'), findsWidgets);
-      expect(find.text('2026-12-04'), findsOneWidget);
+      expect(find.text('التقرير المالي'), findsWidgets);
+      expect(find.text('2026-12-04'), findsWidgets);
       expect(find.text('15,000 ر.ي'), findsWidgets);
       expect(find.text('مستند مرفق'), findsOneWidget);
+      expect(
+        find.byKey(const Key('reports_active_scope_banner')),
+        findsOneWidget,
+      );
 
       // Export PDF.
       await tester.tap(find.text('تصدير / مشاركة PDF'));
@@ -268,7 +272,7 @@ void main() {
       expect(fakeGateway.shareCalls, 1);
 
       // Switch to Inventory report.
-      await tester.tap(find.text('تقرير حركة المخزون اليومي'));
+      await tester.tap(find.text('حركة المخزون').first);
       await tester.pumpAndSettle();
 
       expect(find.text('مبيعات (أحمد)'), findsOneWidget);
@@ -313,9 +317,20 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Verify ending stock statistics card renders on Financial report.
+      // Scroll to ending stock statistics colored cards on Financial report.
+      final listScrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('reports_ending_stock_stats_card')),
+        250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('reports_ending_stock_stats_card')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('reports_ending_balance_card_1')),
         findsOneWidget,
       );
       expect(find.text('8 كيس'), findsOneWidget);
@@ -345,6 +360,24 @@ void main() {
       expect(fakeRepo.lastProductIds, <int>{1});
       expect(find.text('2026-12-01'), findsOneWidget);
       expect(find.text('2026-12-03'), findsOneWidget);
+      expect(find.text('النطاق المعروض الآن (مفلتر)'), findsOneWidget);
+
+      // Quick reset returns to defaults cleanly.
+      await tester.ensureVisible(
+        find.byKey(const Key('reports_reset_filters_button')),
+      );
+      await tester.tap(find.byKey(const Key('reports_reset_filters_button')));
+      await tester.pumpAndSettle();
+      expect(fakeRepo.lastFromDate, '2026-12-04');
+      expect(fakeRepo.lastToDate, isNull);
+      expect(fakeRepo.lastProductIds, isEmpty);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('reports_active_scope_banner')),
+        -250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('النطاق المعروض الآن'), findsOneWidget);
     },
   );
 

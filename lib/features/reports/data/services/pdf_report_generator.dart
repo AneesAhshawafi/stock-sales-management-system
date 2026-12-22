@@ -536,72 +536,107 @@ class PdfReportGenerator {
     );
   }
 
-  /// Renders remaining stock statistics per product in RTL-reversed `pw.Table`
-  /// columns (`المنتج` | `الوحدة` | `الكمية المتبقية` right-to-left).
+  /// Renders remaining stock statistics per product as clear color-coded cards
+  /// (red when out of stock, amber when low, teal when available).
   pw.Widget _buildEndingStockBalancesSection(
     List<ReportProductBalance> balances, {
     required String endDate,
     String? warehouseName,
   }) {
     final warehouseSuffix = warehouseName != null ? ' • $warehouseName' : '';
-    final rows = <pw.TableRow>[
-      pw.TableRow(
-        decoration: pw.BoxDecoration(
-          border: pw.Border(
-            bottom: pw.BorderSide(color: _borderColor, width: 1),
-          ),
-        ),
-        children: <pw.Widget>[
-          _headerCell('الكمية المتبقية'),
-          _headerCell('الوحدة'),
-          _headerCell('المنتج'),
-        ],
-      ),
-    ];
-
-    for (final item in balances) {
-      rows.add(
-        pw.TableRow(
-          decoration: pw.BoxDecoration(
-            border: pw.Border(
-              bottom: pw.BorderSide(color: _borderColor, width: 0.5),
-            ),
-          ),
-          children: <pw.Widget>[
-            _dataCell(
-              item.remainingBalance.toDisplayString(),
-              color: _primaryColor,
-              bold: true,
-            ),
-            _dataCell(item.unitName),
-            _dataCell(item.productName, bold: true),
-          ],
-        ),
-      );
-    }
+    const cardSpacing = 8.0;
+    const cardWidth = 166.0;
 
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: <pw.Widget>[
         pw.Text(
-          'إحصائيات الباقي من المنتجات حتى $endDate$warehouseSuffix',
+          'الكميات المتبقية حتى $endDate$warehouseSuffix',
           style: pw.TextStyle(
             fontSize: 11.5,
             fontWeight: pw.FontWeight.bold,
             color: _textPrimary,
           ),
         ),
-        pw.SizedBox(height: 6),
-        pw.Table(
-          border: pw.TableBorder.all(color: _borderColor, width: 0.75),
-          columnWidths: const <int, pw.TableColumnWidth>{
-            0: pw.FlexColumnWidth(1.4),
-            1: pw.FlexColumnWidth(1.2),
-            2: pw.FlexColumnWidth(2.4),
-          },
-          children: rows,
+        pw.SizedBox(height: 8),
+        pw.Wrap(
+          spacing: cardSpacing,
+          runSpacing: cardSpacing,
+          children: <pw.Widget>[
+            for (final item in balances)
+              _buildEndingBalanceCard(item, cardWidth),
+          ],
         ),
       ],
+    );
+  }
+
+  pw.Widget _buildEndingBalanceCard(ReportProductBalance item, double width) {
+    final scaled = item.remainingBalance.scaledValue;
+    final isEmpty = scaled <= 0;
+    final isLow = !isEmpty && scaled <= 5000;
+
+    final PdfColor bg;
+    final PdfColor border;
+    final PdfColor accent;
+    final String statusLabel;
+
+    if (isEmpty) {
+      bg = PdfColor.fromInt(0xFFFEF2F2);
+      border = PdfColor.fromInt(0xFFFCA5A5);
+      accent = _outgoingColor;
+      statusLabel = 'نفد المخزون';
+    } else if (isLow) {
+      bg = PdfColor.fromInt(0xFFFFFBEB);
+      border = PdfColor.fromInt(0xFFFCD34D);
+      accent = PdfColor.fromInt(0xFFD97706);
+      statusLabel = 'رصيد منخفض';
+    } else {
+      bg = PdfColor.fromInt(0xFFF0FDFA);
+      border = PdfColor.fromInt(0xFF5EEAD4);
+      accent = _incomingColor;
+      statusLabel = 'متوفر';
+    }
+
+    return pw.Container(
+      width: width,
+      padding: const pw.EdgeInsets.all(8),
+      decoration: pw.BoxDecoration(
+        color: bg,
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+        border: pw.Border.all(color: border, width: 0.9),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: <pw.Widget>[
+          pw.Text(
+            statusLabel,
+            style: pw.TextStyle(
+              fontSize: 8,
+              fontWeight: pw.FontWeight.bold,
+              color: accent,
+            ),
+          ),
+          pw.SizedBox(height: 2),
+          pw.Text(
+            item.productName,
+            style: pw.TextStyle(
+              fontSize: 10,
+              fontWeight: pw.FontWeight.bold,
+              color: _textPrimary,
+            ),
+          ),
+          pw.SizedBox(height: 3),
+          pw.Text(
+            '${item.remainingBalance.toDisplayString()} ${item.unitName}',
+            style: pw.TextStyle(
+              fontSize: 11.5,
+              fontWeight: pw.FontWeight.bold,
+              color: accent,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
