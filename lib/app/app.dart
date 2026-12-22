@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:stock_sales_management_system/core/di/documents_providers.dart';
 import 'package:stock_sales_management_system/core/di/settings_providers.dart';
 import 'package:stock_sales_management_system/core/presentation/theme/app_theme.dart';
 import 'package:stock_sales_management_system/core/router/app_router.dart';
+import 'package:stock_sales_management_system/core/router/app_routes.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/services/pending_camera_recovery_store.dart';
 import 'package:stock_sales_management_system/features/settings/presentation/screens/welcome_onboarding_screen.dart';
 
 /// Root application widget configuring [ProviderScope], Arabic RTL
@@ -21,15 +24,57 @@ class StockSalesApp extends StatelessWidget {
   }
 }
 
-class _StockSalesAppView extends ConsumerWidget {
+class _StockSalesAppView extends ConsumerStatefulWidget {
   const _StockSalesAppView({this.router});
 
   final GoRouter? router;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final activeRouter = router ?? ref.watch(appRouterProvider);
-    final onboardingAsync = router != null
+  ConsumerState<_StockSalesAppView> createState() => _StockSalesAppViewState();
+}
+
+class _StockSalesAppViewState extends ConsumerState<_StockSalesAppView> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.router == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _recoverLostCameraCaptureIfNeeded();
+      });
+    }
+  }
+
+  Future<void> _recoverLostCameraCaptureIfNeeded() async {
+    try {
+      final lostMedia = await ref
+          .read(documentMediaPickerProvider)
+          .retrieveLostDocument();
+      final pending = await PendingCameraRecoveryStore.consumeIfFresh();
+      if (!mounted || pending == null) return;
+
+      if (lostMedia != null) {
+        ref
+            .read(recoveredCameraCaptureProvider.notifier)
+            .setCapture(
+              RecoveredCameraCapture(
+                documentType: pending.documentType,
+                media: lostMedia,
+              ),
+            );
+      }
+
+      if (pending.route != AppRoutes.home) {
+        ref.read(appRouterProvider).push(pending.route);
+      }
+    } catch (_) {
+      // Never break app startup if recovery fails.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeRouter = widget.router ?? ref.watch(appRouterProvider);
+    final onboardingAsync = widget.router != null
         ? const AsyncData<bool>(true)
         : ref.watch(onboardingCompletedProvider);
 

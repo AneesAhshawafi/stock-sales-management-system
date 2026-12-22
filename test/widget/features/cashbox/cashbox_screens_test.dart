@@ -132,6 +132,9 @@ class _FakeMediaPicker implements DocumentMediaPicker {
   @override
   Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source) async =>
       media;
+
+  @override
+  Future<PickedDocumentMedia?> retrieveLostDocument() async => null;
 }
 
 class _FakeCashboxRepository implements CashboxRepository {

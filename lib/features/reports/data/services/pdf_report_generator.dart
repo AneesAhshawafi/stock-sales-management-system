@@ -75,44 +75,52 @@ class PdfReportGenerator {
     }
   }
 
-  /// Attachments larger than this are re-encoded before being embedded.
-  static const int _maxRawAttachmentBytes = 300 * 1024;
-  static const int _maxAttachmentSidePx = 1400;
+  static const int _maxAttachmentSidePx = 1200;
 
-  /// Down-scales big photos off the UI isolate so huge camera images never
-  /// exhaust memory or block report preview/export. Falls back to the original
-  /// bytes when decoding fails.
-  static Future<Uint8List> _downscaleIfNeeded(Uint8List bytes) async {
-    if (bytes.length <= _maxRawAttachmentBytes) return bytes;
+  /// Normalizes every attachment photo off the UI isolate before embedding it
+  /// in the PDF: decodes, fixes EXIF orientation, caps the longest dimension at
+  /// [_maxAttachmentSidePx] (preserving aspect ratio), and re-encodes as
+  /// baseline JPEG. Returns `null` when decoding/encoding fails so a single
+  /// bad image never crashes the whole report.
+  static Future<Uint8List?> _normalizeAttachmentForPdf(Uint8List bytes) async {
     try {
       return await Isolate.run(() {
         final decoded = img.decodeImage(bytes);
-        if (decoded == null) return bytes;
-        final longest = decoded.width > decoded.height
-            ? decoded.width
-            : decoded.height;
-        final resized = longest > _maxAttachmentSidePx
-            ? img.copyResize(
-                decoded,
-                width: decoded.width >= decoded.height
-                    ? _maxAttachmentSidePx
-                    : null,
-                height: decoded.height > decoded.width
-                    ? _maxAttachmentSidePx
-                    : null,
-                interpolation: img.Interpolation.average,
-              )
-            : decoded;
-        return Uint8List.fromList(img.encodeJpg(resized, quality: 80));
+        if (decoded == null) return null;
+        final oriented = img.bakeOrientation(decoded);
+        final img.Image resized;
+        if (oriented.width > _maxAttachmentSidePx ||
+            oriented.height > _maxAttachmentSidePx) {
+          if (oriented.width >= oriented.height) {
+            resized = img.copyResize(
+              oriented,
+              width: _maxAttachmentSidePx,
+              interpolation: img.Interpolation.average,
+            );
+          } else {
+            resized = img.copyResize(
+              oriented,
+              height: _maxAttachmentSidePx,
+              interpolation: img.Interpolation.average,
+            );
+          }
+        } else {
+          resized = oriented;
+        }
+        return Uint8List.fromList(img.encodeJpg(resized, quality: 78));
       });
     } catch (_) {
-      return bytes;
+      return null;
     }
   }
 
   Future<pw.MemoryImage?> _tryDecodeImage(Uint8List bytes) async {
     try {
-      return pw.MemoryImage(await _downscaleIfNeeded(bytes));
+      final normalized = await _normalizeAttachmentForPdf(bytes);
+      if (normalized == null || normalized.isEmpty) {
+        return null;
+      }
+      return pw.MemoryImage(normalized);
     } catch (_) {
       return null;
     }
@@ -159,41 +167,38 @@ class PdfReportGenerator {
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
+        maxPages: 100,
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          textDirection: pw.TextDirection.rtl,
+          theme: theme,
+        ),
         build: (context) => <pw.Widget>[
-          pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: <pw.Widget>[
-                _buildHeader(
-                  title: ReportType.dailyFinancial.arabicTitle,
-                  date: report.periodLabel,
-                  subtitle: subtitleParts.join(' • '),
-                ),
-                pw.SizedBox(height: 12),
-                _buildFinancialSummaryRow(report),
-                pw.SizedBox(height: 14),
-                if (report.entries.isEmpty)
-                  _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذه الفترة.')
-                else
-                  _buildFinancialTable(report),
-                if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 16),
-                  _buildEndingStockBalancesSection(
-                    report.endingProductBalances,
-                    endDate: report.effectiveEndDate,
-                    warehouseName: report.warehouseName,
-                  ),
-                ],
-                if (attachments.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 18),
-                  _buildAttachmentsAppendix(attachments),
-                ],
-              ],
-            ),
+          _buildHeader(
+            title: ReportType.dailyFinancial.arabicTitle,
+            date: report.periodLabel,
+            subtitle: subtitleParts.join(' • '),
           ),
+          pw.SizedBox(height: 12),
+          _buildFinancialSummaryRow(report),
+          pw.SizedBox(height: 14),
+          if (report.entries.isEmpty)
+            _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذه الفترة.')
+          else
+            _buildFinancialTable(report),
+          if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 16),
+            ..._buildEndingStockBalancesSection(
+              report.endingProductBalances,
+              endDate: report.effectiveEndDate,
+              warehouseName: report.warehouseName,
+            ),
+          ],
+          if (attachments.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 18),
+            ..._buildAttachmentsAppendix(attachments),
+          ],
         ],
       ),
     );
@@ -239,39 +244,36 @@ class PdfReportGenerator {
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
+        maxPages: 100,
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          textDirection: pw.TextDirection.rtl,
+          theme: theme,
+        ),
         build: (context) => <pw.Widget>[
-          pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: <pw.Widget>[
-                _buildHeader(
-                  title: ReportType.dailyInventory.arabicTitle,
-                  date: report.periodLabel,
-                  subtitle: subtitleParts.join(' • '),
-                ),
-                pw.SizedBox(height: 14),
-                if (report.entries.isEmpty)
-                  _buildEmptyBox('لا توجد حركات مخزون مسجلة لهذه الفترة.')
-                else
-                  _buildInventoryTable(report),
-                if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 16),
-                  _buildEndingStockBalancesSection(
-                    report.endingProductBalances,
-                    endDate: report.effectiveEndDate,
-                    warehouseName: report.warehouseName,
-                  ),
-                ],
-                if (attachments.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 18),
-                  _buildAttachmentsAppendix(attachments),
-                ],
-              ],
-            ),
+          _buildHeader(
+            title: ReportType.dailyInventory.arabicTitle,
+            date: report.periodLabel,
+            subtitle: subtitleParts.join(' • '),
           ),
+          pw.SizedBox(height: 14),
+          if (report.entries.isEmpty)
+            _buildEmptyBox('لا توجد حركات مخزون مسجلة لهذه الفترة.')
+          else
+            _buildInventoryTable(report),
+          if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 16),
+            ..._buildEndingStockBalancesSection(
+              report.endingProductBalances,
+              endDate: report.effectiveEndDate,
+              warehouseName: report.warehouseName,
+            ),
+          ],
+          if (attachments.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 18),
+            ..._buildAttachmentsAppendix(attachments),
+          ],
         ],
       ),
     );
@@ -538,7 +540,7 @@ class PdfReportGenerator {
 
   /// Renders remaining stock statistics per product as clear color-coded cards
   /// (red when out of stock, amber when low, teal when available).
-  pw.Widget _buildEndingStockBalancesSection(
+  List<pw.Widget> _buildEndingStockBalancesSection(
     List<ReportProductBalance> balances, {
     required String endDate,
     String? warehouseName,
@@ -547,28 +549,24 @@ class PdfReportGenerator {
     const cardSpacing = 8.0;
     const cardWidth = 166.0;
 
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      children: <pw.Widget>[
-        pw.Text(
-          'الكميات المتبقية حتى $endDate$warehouseSuffix',
-          style: pw.TextStyle(
-            fontSize: 11.5,
-            fontWeight: pw.FontWeight.bold,
-            color: _textPrimary,
-          ),
+    return <pw.Widget>[
+      pw.Text(
+        'الكميات المتبقية حتى $endDate$warehouseSuffix',
+        style: pw.TextStyle(
+          fontSize: 11.5,
+          fontWeight: pw.FontWeight.bold,
+          color: _textPrimary,
         ),
-        pw.SizedBox(height: 8),
-        pw.Wrap(
-          spacing: cardSpacing,
-          runSpacing: cardSpacing,
-          children: <pw.Widget>[
-            for (final item in balances)
-              _buildEndingBalanceCard(item, cardWidth),
-          ],
-        ),
-      ],
-    );
+      ),
+      pw.SizedBox(height: 8),
+      pw.Wrap(
+        spacing: cardSpacing,
+        runSpacing: cardSpacing,
+        children: <pw.Widget>[
+          for (final item in balances) _buildEndingBalanceCard(item, cardWidth),
+        ],
+      ),
+    ];
   }
 
   pw.Widget _buildEndingBalanceCard(ReportProductBalance item, double width) {
@@ -640,59 +638,56 @@ class PdfReportGenerator {
     );
   }
 
-  pw.Widget _buildAttachmentsAppendix(List<_PdfAttachmentItem> items) {
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      children: <pw.Widget>[
-        pw.Text(
-          'ملحق صور المستندات المرفقة',
-          style: pw.TextStyle(
-            fontSize: 12,
-            fontWeight: pw.FontWeight.bold,
-            color: _textPrimary,
+  List<pw.Widget> _buildAttachmentsAppendix(List<_PdfAttachmentItem> items) {
+    return <pw.Widget>[
+      pw.Text(
+        'ملحق صور المستندات المرفقة',
+        style: pw.TextStyle(
+          fontSize: 12,
+          fontWeight: pw.FontWeight.bold,
+          color: _textPrimary,
+        ),
+      ),
+      pw.SizedBox(height: 8),
+      for (final item in items)
+        pw.Container(
+          margin: const pw.EdgeInsets.only(bottom: 12),
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            color: PdfColors.white,
+            border: pw.Border.all(color: _borderColor, width: 0.75),
+            borderRadius: pw.BorderRadius.circular(6),
+          ),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: <pw.Widget>[
+              pw.Text(
+                item.referenceLabel,
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _textPrimary,
+                ),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                item.description,
+                style: pw.TextStyle(fontSize: 8.5, color: _textSecondary),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Center(
+                child: pw.ConstrainedBox(
+                  constraints: const pw.BoxConstraints(
+                    maxWidth: 460,
+                    maxHeight: 240,
+                  ),
+                  child: pw.Image(item.image, fit: pw.BoxFit.contain),
+                ),
+              ),
+            ],
           ),
         ),
-        pw.SizedBox(height: 8),
-        for (final item in items)
-          pw.Container(
-            margin: const pw.EdgeInsets.only(bottom: 12),
-            padding: const pw.EdgeInsets.all(10),
-            decoration: pw.BoxDecoration(
-              color: PdfColors.white,
-              border: pw.Border.all(color: _borderColor, width: 0.75),
-              borderRadius: pw.BorderRadius.circular(6),
-            ),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: <pw.Widget>[
-                pw.Text(
-                  item.referenceLabel,
-                  style: pw.TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: pw.FontWeight.bold,
-                    color: _textPrimary,
-                  ),
-                ),
-                pw.SizedBox(height: 2),
-                pw.Text(
-                  item.description,
-                  style: pw.TextStyle(fontSize: 8.5, color: _textSecondary),
-                ),
-                pw.SizedBox(height: 8),
-                pw.Center(
-                  child: pw.ConstrainedBox(
-                    constraints: const pw.BoxConstraints(
-                      maxWidth: 460,
-                      maxHeight: 220,
-                    ),
-                    child: pw.Image(item.image, fit: pw.BoxFit.contain),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
+    ];
   }
 
   pw.Widget _buildEmptyBox(String message) {

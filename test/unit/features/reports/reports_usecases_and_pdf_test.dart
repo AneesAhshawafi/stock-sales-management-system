@@ -352,4 +352,86 @@ void main() {
     expect(bytes.length, greaterThan(1000));
     expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
   });
+
+  test('PdfReportGenerator paginates tall, wide, and multi-page attachment sets across both financial and inventory PDFs without TooManyPagesException', () async {
+    final tallPng = Uint8List.fromList(
+      img.encodePng(img.Image(width: 300, height: 3600)),
+    );
+    final widePng = Uint8List.fromList(
+      img.encodePng(img.Image(width: 3600, height: 300)),
+    );
+    final normalJpeg = _makeSyntheticJpeg();
+    final corruptBytes = Uint8List.fromList(<int>[0, 1, 2, 3, 4]);
+
+    final generator = PdfReportGenerator(
+      fontLoader: _loadFontFromDisk,
+      attachmentLoader: (path) async {
+        if (path.contains('tall')) return tallPng;
+        if (path.contains('wide')) return widePng;
+        if (path.contains('corrupt')) return corruptBytes;
+        return normalJpeg;
+      },
+    );
+
+    final attachmentPaths = <String>[
+      'documents/2026/12/tall_1.png',
+      'documents/2026/12/wide_1.png',
+      'documents/2026/12/corrupt.jpg',
+      'documents/2026/12/normal_1.jpg',
+      'documents/2026/12/normal_2.jpg',
+      'documents/2026/12/normal_3.jpg',
+      'documents/2026/12/normal_4.jpg',
+    ];
+
+    final finReport = DailyFinancialReport(
+      date: '2026-12-22',
+      currency: 'YER',
+      openingDayBalance: const Money(10000),
+      closingBalance: const Money(25000),
+      entries: <DailyFinancialEntry>[
+        DailyFinancialEntry(
+          id: 1,
+          occurredAt: DateTime(2026, 12, 22, 9, 0),
+          transactionType: CashTransactionType.sale,
+          direction: CashDirection.inDirection,
+          status: CashTransactionStatus.posted,
+          description: 'دجاج وسط (5 حبة بسعر 3,000 ر.ي)',
+          amount: const Money(15000),
+          balanceBefore: const Money(10000),
+          balanceAfter: const Money(25000),
+          operatorName: 'أحمد',
+          attachmentRelativePaths: attachmentPaths,
+        ),
+      ],
+    );
+
+    final invReport = DailyInventoryReport(
+      date: '2026-12-22',
+      warehouseName: 'المخزن الرئيسي',
+      entries: <DailyInventoryEntry>[
+        DailyInventoryEntry(
+          movementId: 1,
+          occurredAt: DateTime(2026, 12, 22, 9, 0),
+          productId: 1,
+          productName: 'دجاج',
+          unitName: 'حبة',
+          movementType: StockMovementType.receipt,
+          direction: MovementDirection.inDirection,
+          quantity: ScaledQuantity.fromInt(20),
+          description: 'توريد',
+          sourceLabel: 'توريد',
+          operatorName: 'أحمد',
+          attachmentRelativePaths: attachmentPaths,
+        ),
+      ],
+    );
+
+    final finBytes = await generator.generateFinancialReportPdf(finReport);
+    final invBytes = await generator.generateInventoryReportPdf(invReport);
+
+    expect(String.fromCharCodes(finBytes.take(5)), '%PDF-');
+    expect(String.fromCharCodes(invBytes.take(5)), '%PDF-');
+    expect(finBytes.length, greaterThan(1000));
+    expect(invBytes.length, greaterThan(1000));
+  });
 }

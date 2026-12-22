@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:stock_sales_management_system/features/documents/domain/usecases
 import 'package:stock_sales_management_system/features/documents/domain/usecases/stage_temporary_document_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/screens/document_scanner_editor_screen.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/services/document_media_picker.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/services/pending_camera_recovery_store.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_crop_overlay.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_preview_dialog.dart';
@@ -107,6 +109,9 @@ class _FakeMediaPicker implements DocumentMediaPicker {
     calls.add(source);
     return responses[source];
   }
+
+  @override
+  Future<PickedDocumentMedia?> retrieveLostDocument() async => null;
 }
 
 class _RecordingProcessor implements DocumentImageProcessor {
@@ -640,6 +645,135 @@ void main() {
         await tester.pumpAndSettle();
         expect(currentDrafts, hasLength(1));
         expect(find.text('1 صورة'), findsOneWidget);
+      },
+    );
+
+    test('PendingCameraRecoveryStore saves, consumes fresh entries, ignores expired ones, and clears', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'ssms_cam_recovery_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      Future<Directory> dirProvider() async => tempDir;
+      final t0 = DateTime(2026, 12, 22, 10, 0);
+
+      await PendingCameraRecoveryStore.save(
+        route: '/stock/receipt',
+        documentType: DocumentType.receiptSlip,
+        directoryProvider: dirProvider,
+        now: t0,
+      );
+      final consumed = await PendingCameraRecoveryStore.consumeIfFresh(
+        directoryProvider: dirProvider,
+        now: t0.add(const Duration(minutes: 2)),
+      );
+      expect(consumed, isNotNull);
+      expect(consumed!.route, '/stock/receipt');
+      expect(consumed.documentType, DocumentType.receiptSlip);
+
+      // Second consume returns null because file was deleted.
+      expect(
+        await PendingCameraRecoveryStore.consumeIfFresh(
+          directoryProvider: dirProvider,
+          now: t0.add(const Duration(minutes: 3)),
+        ),
+        isNull,
+      );
+
+      // Expired entry is ignored.
+      await PendingCameraRecoveryStore.save(
+        route: '/stock/receipt',
+        documentType: DocumentType.receiptSlip,
+        directoryProvider: dirProvider,
+        now: t0,
+      );
+      expect(
+        await PendingCameraRecoveryStore.consumeIfFresh(
+          maxAge: const Duration(minutes: 15),
+          directoryProvider: dirProvider,
+          now: t0.add(const Duration(minutes: 20)),
+        ),
+        isNull,
+      );
+
+      // Clear removes saved entry.
+      await PendingCameraRecoveryStore.save(
+        route: '/stock/receipt',
+        documentType: DocumentType.receiptSlip,
+        directoryProvider: dirProvider,
+        now: t0,
+      );
+      await PendingCameraRecoveryStore.clear(directoryProvider: dirProvider);
+      expect(
+        await PendingCameraRecoveryStore.consumeIfFresh(
+          directoryProvider: dirProvider,
+          now: t0.add(const Duration(minutes: 1)),
+        ),
+        isNull,
+      );
+    });
+
+    testWidgets(
+      'MultiDocumentAttachmentField consumes recoveredCameraCaptureProvider matching documentType on mount',
+      (tester) async {
+        final storage = _InMemoryDocumentStorage();
+        final sampleBytes = _syntheticPng();
+        final currentDrafts = <PendingDocumentDraft>[];
+
+        final container = ProviderContainer(
+          overrides: [
+            documentStorageProvider.overrideWith((ref) async => storage),
+            documentImageProcessorProvider.overrideWithValue(
+              const OfflineDocumentImageProcessor(useIsolate: false),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container
+            .read(recoveredCameraCaptureProvider.notifier)
+            .setCapture(
+              RecoveredCameraCapture(
+                documentType: DocumentType.receiptSlip,
+                media: PickedDocumentMedia(
+                  bytes: sampleBytes,
+                  originalFileName: 'recovered.jpg',
+                  source: DocumentMediaSource.camera,
+                ),
+              ),
+            );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _wrapRtlApp(
+              Scaffold(
+                body: MultiDocumentAttachmentField(
+                  documentType: DocumentType.receiptSlip,
+                  drafts: currentDrafts,
+                  onDraftsChanged: (next) {
+                    currentDrafts
+                      ..clear()
+                      ..addAll(next);
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Provider cleared and scanner opened automatically with recovered photo.
+        expect(container.read(recoveredCameraCaptureProvider), isNull);
+        expect(find.text('اعتماد الصورة'), findsOneWidget);
+
+        await tester.tap(find.text('اعتماد الصورة'));
+        await tester.pumpAndSettle();
+        expect(currentDrafts, hasLength(1));
+        expect(currentDrafts.single.originalFileName, 'recovered.jpg');
       },
     );
   });

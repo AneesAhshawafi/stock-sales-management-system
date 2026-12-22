@@ -29,7 +29,7 @@
 ## 3. المسارات والتنقل (Routes & Navigation)
 - **`AppRoutes.reports` (`/reports`):** يفتح `ReportsScreen` في التبويب الخامس بالشريط السفلي.
 - **`ReportPdfPreviewScreen`:** شاشة معاينة PDF داخل التطبيق: تُرسم صفحات الـ PDF مرة واحدة عبر `Printing.raster` (قابلة للحقن عبر `pageRasterizer` في الاختبارات) وتُعرض في `InteractiveViewer(constrained: false)` واحد لضمان السحب لأعلى الملف وأسفله عند التكبير (`0.75x`–`4.0x` مع أزرار `pdf_zoom_out_button`, `pdf_zoom_reset_button`, `pdf_zoom_in_button`)؛ تُدفع عبر `Navigator.push` وتغطى بـ `AsyncOperationOverlay` عند المشاركة.
-- **مرفقات كبيرة الحجم:** `PdfReportGenerator._downscaleIfNeeded` يعيد ترميز أي صورة أكبر من 300KB إلى JPEG (أكبر ضلع 1400px، جودة 80) داخل `Isolate.run` قبل تضمينها في الـ PDF.
+- **مرفقات كبيرة الحجم أو طويلة/عريضة وترقيم الصفحات:** `PdfReportGenerator._normalizeAttachmentForPdf` يفحص **جميع** المرفقات داخل `Isolate.run` (دون استثناء الأحجام الصغيرة): يفك الترميز، يصحّح اتجاه EXIF (`img.bakeOrientation`)، يقيّد أطول ضلع بـ `1200px` مع الحفاظ على نسبة العرض إلى الارتفاع، ويعيد الترميز كـ baseline JPEG بجودة `78` (ويتخطى الملفات التالفة بأمان بإرجاع `null`). كما يستخدم `pw.MultiPage` خاصية `pageTheme` (`maxPages: 100`, `textDirection: pw.TextDirection.rtl`) مع إرجاع قائمة Widgets مسطّحة مباشرةً (وإرجاع `List<pw.Widget>` من `_buildEndingStockBalancesSection` و`_buildAttachmentsAppendix`) لتفادي `TooManyPagesException` عند امتداد التقرير أو المرفقات لأكثر من صفحة.
 - **افتراضي مخزن تقرير المخزون:** ما دام `useDefaultInventoryWarehouse == true` يستخدم تقرير المخزون `Warehouse.defaultWarehouseId` (المخزن الرئيسي) بدل «جميع المخازن» حتى يختار المستخدم نطاقاً صريحاً.
 
 ---

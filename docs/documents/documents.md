@@ -24,7 +24,7 @@
   - `storage/`: `document_temp_directory_provider.dart`, `local_document_storage.dart`
 - **Presentation (`lib/features/documents/presentation/`):**
   - `screens/`: `document_scanner_editor_screen.dart`
-  - `services/`: `document_media_picker.dart`
+  - `services/`: `document_media_picker.dart`, `pending_camera_recovery_store.dart`
   - `widgets/`: `document_attachment_field.dart`, `multi_document_attachment_field.dart`, `document_crop_overlay.dart` (`DocumentCornerCropper`), `document_preview_dialog.dart` (`DocumentPreviewDialog.show` & `DocumentPreviewDialog.showGallery`)
 
 ---
@@ -73,7 +73,8 @@
 ## 6. مزودات Riverpod (`documents_providers.dart`)
 - `documentTempDirectoryProvider` (قابل للاستبدال في الاختبارات بـ `FixedTempDirectoryProvider`)
 - `documentImageProcessorProvider` (`OfflineDocumentImageProcessor`)
-- `documentMediaPickerProvider` (`ImagePickerDocumentMediaPicker` — قابل للاستبدال في اختبارات الـ Widget)
+- `documentMediaPickerProvider` (`ImagePickerDocumentMediaPicker` — قابل للاستبدال في اختبارات الـ Widget؛ يحدّد دقة الالتقاط بـ `2048px` وجودة `88` ويطبّق `retrieveLostDocument()` على Android)
+- `recoveredCameraCaptureProvider` (`NotifierProvider<RecoveredCameraCaptureNotifier, RecoveredCameraCapture?>` لتمرير الصورة المستردة إلى الحقل المطابق عند إعادة إنشاء `MainActivity`)
 - `documentStorageProvider`, `documentsDaoProvider`, `documentsRepositoryProvider`
 - وProviders لجميع UseCases السبع.
 
@@ -83,6 +84,7 @@
 - **القص بأسلوب واتساب (زوايا + أضلاع):** `DocumentCornerCropper` في `document_crop_overlay.dart` يدعم سحب **كل من الزوايا الأربع وأضلاع الإطار الأربعة** (`_activeCornerIndex` و`_activeEdgeIndex`) لتحريك حافة كاملة أفقياً/عمودياً/مائلاً مع الحفاظ على التحدب.
 - **مستند مؤقت أولاً:** لا تكتب في `documents/` الدائم قبل نجاح معاملة حفظ العملية الأم؛ لو ألغى المستخدم النموذج استدعِ `DiscardTempDocumentUseCase`.
 - **أوفلاين 100%:** المعالجة تستخدم مكتبة `image` وPure Dart محلياً دون ML Kit سحابي أو إنترنت.
+- **استرداد الكاميرا على Android:** فُعِّل `android:largeHeap="true"` في `AndroidManifest.xml`؛ وقبل فتح الكاميرا من `MultiDocumentAttachmentField` يُحفظ مسار GoRouter ونوع المستند في `PendingCameraRecoveryStore` (`pending_camera_capture.json`) ثم يُستهلك مع `retrieveLostDocument()` داخل `StockSalesApp` لإعادة المستخدم إلى شاشة العملية وفتح المحرر تلقائياً عند إعادة إنشاء النشاط.
 
 ---
 

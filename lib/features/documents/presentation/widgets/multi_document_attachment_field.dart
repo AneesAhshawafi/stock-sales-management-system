@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:stock_sales_management_system/core/di/documents_providers.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
@@ -22,6 +24,7 @@ import '../../domain/usecases/read_document_bytes_usecase.dart';
 import '../../domain/usecases/stage_temporary_document_usecase.dart';
 import '../screens/document_scanner_editor_screen.dart';
 import '../services/document_media_picker.dart';
+import '../services/pending_camera_recovery_store.dart';
 import 'document_preview_dialog.dart';
 
 /// Reusable form field and read-only gallery card for attaching, editing,
@@ -107,6 +110,62 @@ class _MultiDocumentAttachmentFieldState
   void initState() {
     super.initState();
     _syncBytesForAllPaths();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _consumeRecoveredCameraCaptureIfAny();
+    });
+  }
+
+  Future<void> _consumeRecoveredCameraCaptureIfAny() async {
+    if (!mounted || !widget.enabled || widget.isReadOnly) return;
+    final docType = widget.documentType;
+    if (docType == null) return;
+
+    RecoveredCameraCapture? recovered;
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final pending = container.read(recoveredCameraCaptureProvider);
+      if (pending != null && pending.documentType == docType) {
+        recovered = pending;
+        container.read(recoveredCameraCaptureProvider.notifier).clear();
+      }
+    } catch (_) {
+      return;
+    }
+
+    if (recovered == null || !mounted) return;
+    await _openScannerForPicked(recovered.media, docType);
+  }
+
+  Future<void> _openScannerForPicked(
+    PickedDocumentMedia picked,
+    DocumentType docType,
+  ) async {
+    final result = await DocumentScannerEditorScreen.open(
+      context,
+      initialBytes: picked.bytes,
+      documentType: docType,
+      originalFileName: picked.originalFileName,
+      initialParams: DocumentEditParams.identity,
+      mediaPicker: widget.mediaPicker,
+      processUseCase: widget.processUseCase,
+      stageUseCase: widget.stageUseCase,
+    );
+    if (!mounted || result == null) return;
+
+    setState(() {
+      _bytesByPath[result.draft.tempFilePath] = result.processedBytes;
+      _sessionEditStateByTempPath[result.draft.tempFilePath] = (
+        sourceBytes: result.sourceBytes,
+        editParams: result.editParams,
+      );
+      _localError = null;
+    });
+    widget.onDraftsChanged?.call(
+      List<PendingDocumentDraft>.unmodifiable(<PendingDocumentDraft>[
+        ...widget.drafts,
+        result.draft,
+      ]),
+    );
   }
 
   @override
@@ -184,40 +243,39 @@ class _MultiDocumentAttachmentFieldState
   Future<void> _pickAndAdd(DocumentMediaSource source) async {
     if (!widget.enabled || widget.isReadOnly) return;
     setState(() => _localError = null);
+    final docType = widget.documentType;
+    final shouldTrackCamera =
+        source == DocumentMediaSource.camera && docType != null;
+    var savedMarker = false;
     try {
+      if (shouldTrackCamera) {
+        try {
+          final route = GoRouterState.of(context).uri.toString();
+          if (route.isNotEmpty) {
+            await PendingCameraRecoveryStore.save(
+              route: route,
+              documentType: docType,
+            );
+            savedMarker = true;
+          }
+        } catch (_) {
+          // Safe fallback when mounted outside GoRouter (e.g. isolated tests).
+        }
+      }
+
       final picker = _resolveMediaPicker();
-      final picked = await picker.pickDocument(source);
+      PickedDocumentMedia? picked;
+      try {
+        picked = await picker.pickDocument(source);
+      } finally {
+        if (savedMarker) {
+          unawaited(PendingCameraRecoveryStore.clear());
+        }
+      }
       if (!mounted || picked == null) return;
 
-      final docType = widget.documentType;
       if (docType == null) return;
-
-      final result = await DocumentScannerEditorScreen.open(
-        context,
-        initialBytes: picked.bytes,
-        documentType: docType,
-        originalFileName: picked.originalFileName,
-        initialParams: DocumentEditParams.identity,
-        mediaPicker: widget.mediaPicker,
-        processUseCase: widget.processUseCase,
-        stageUseCase: widget.stageUseCase,
-      );
-      if (!mounted || result == null) return;
-
-      setState(() {
-        _bytesByPath[result.draft.tempFilePath] = result.processedBytes;
-        _sessionEditStateByTempPath[result.draft.tempFilePath] = (
-          sourceBytes: result.sourceBytes,
-          editParams: result.editParams,
-        );
-        _localError = null;
-      });
-      widget.onDraftsChanged?.call(
-        List<PendingDocumentDraft>.unmodifiable(<PendingDocumentDraft>[
-          ...widget.drafts,
-          result.draft,
-        ]),
-      );
+      await _openScannerForPicked(picked, docType);
     } on AppFailure catch (failure) {
       if (!mounted) return;
       setState(() => _localError = failure.message);

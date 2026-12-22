@@ -6,7 +6,8 @@
         android:label="مِداد المحاسبي"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
-        android:allowBackup="false">
+        android:allowBackup="false"
+        android:largeHeap="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -24,6 +25,10 @@ class PickedDocumentMedia {
 /// tests can inject synthetic image bytes cleanly without platform channels.
 abstract interface class DocumentMediaPicker {
   Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source);
+
+  /// Recovers a captured photo when Android terminates and recreates the
+  /// host Activity while the external camera app is open.
+  Future<PickedDocumentMedia?> retrieveLostDocument();
 }
 
 /// Default [DocumentMediaPicker] backed by `package:image_picker`.
@@ -32,6 +37,9 @@ class ImagePickerDocumentMediaPicker implements DocumentMediaPicker {
     : _imagePicker = imagePicker ?? ImagePicker();
 
   final ImagePicker _imagePicker;
+
+  static const double _maxPickDimension = 2048;
+  static const int _pickImageQuality = 88;
 
   @override
   Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source) async {
@@ -43,6 +51,9 @@ class ImagePickerDocumentMediaPicker implements DocumentMediaPicker {
     try {
       final file = await _imagePicker.pickImage(
         source: pickerSource,
+        maxWidth: _maxPickDimension,
+        maxHeight: _maxPickDimension,
+        imageQuality: _pickImageQuality,
         requestFullMetadata: false,
       );
       if (file == null) {
@@ -71,6 +82,34 @@ class ImagePickerDocumentMediaPicker implements DocumentMediaPicker {
       throw DocumentStorageFailure(cause: error);
     } catch (error) {
       throw DocumentStorageFailure(cause: error);
+    }
+  }
+
+  @override
+  Future<PickedDocumentMedia?> retrieveLostDocument() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return null;
+    }
+    try {
+      final response = await _imagePicker.retrieveLostData();
+      if (response.isEmpty || response.file == null) {
+        return null;
+      }
+      final file = response.file!;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) {
+        return null;
+      }
+      final resolvedName = file.name.trim().isNotEmpty
+          ? file.name.trim()
+          : p.basename(file.path);
+      return PickedDocumentMedia(
+        bytes: bytes,
+        originalFileName: resolvedName.isEmpty ? 'document.jpg' : resolvedName,
+        source: DocumentMediaSource.camera,
+      );
+    } catch (_) {
+      return null;
     }
   }
 }
