@@ -5,23 +5,27 @@ class StockMovementLineInput {
   const StockMovementLineInput({
     required this.productId,
     required this.quantity,
+    this.lineDescription,
   });
 
   final int productId;
   final ScaledQuantity quantity;
+  final String? lineDescription;
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other is StockMovementLineInput &&
             other.productId == productId &&
-            other.quantity == quantity);
+            other.quantity == quantity &&
+            other.lineDescription == lineDescription);
   }
 
   @override
-  int get hashCode => Object.hash(productId, quantity);
+  int get hashCode => Object.hash(productId, quantity, lineDescription);
 
   @override
   String toString() =>
-      'StockMovementLineInput(productId: $productId, quantity: $quantity)';
+      'StockMovementLineInput(productId: $productId, quantity: $quantity, '
+      'lineDescription: $lineDescription)';
 }

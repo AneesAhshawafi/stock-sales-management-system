@@ -5,6 +5,7 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 
 import 'report_product_balance.dart';
+import 'report_product_type_filter.dart';
 
 /// Line item snapshot belonging to a sale entry in [DailyFinancialReport].
 class ReportSaleLine {
@@ -150,6 +151,7 @@ class DailyFinancialReport {
     this.toDate,
     this.warehouseName,
     this.filteredProductIds = const <int>{},
+    this.productTypeFilter = ReportProductTypeFilter.all,
     this.endingProductBalances = const <ReportProductBalance>[],
   });
 
@@ -177,6 +179,9 @@ class DailyFinancialReport {
 
   /// Selected product IDs when filtered to specific products.
   final Set<int> filteredProductIds;
+
+  /// Selected product category scope for ending stock statistics.
+  final ReportProductTypeFilter productTypeFilter;
 
   /// Remaining stock balance as of [effectiveEndDate] for products included in
   /// or targeted by the report.
@@ -223,6 +228,7 @@ class DailyFinancialReport {
           other.closingBalance == closingBalance &&
           other.warehouseName == warehouseName &&
           _setEquals(other.filteredProductIds, filteredProductIds) &&
+          other.productTypeFilter == productTypeFilter &&
           _listEquals(other.endingProductBalances, endingProductBalances);
 
   @override
@@ -235,6 +241,7 @@ class DailyFinancialReport {
     closingBalance,
     warehouseName,
     Object.hashAll(filteredProductIds),
+    productTypeFilter,
     Object.hashAll(endingProductBalances),
   );
 }

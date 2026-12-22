@@ -12,6 +12,7 @@ import 'package:stock_sales_management_system/features/products_units/domain/ent
 
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
+import '../../domain/entities/report_product_type_filter.dart';
 import '../../domain/entities/report_type.dart';
 
 Duration? _noRetry(int retryCount, Object error) => null;
@@ -29,6 +30,7 @@ class ReportsFilterState {
     required this.selectedType,
     this.warehouseId,
     this.productIds = const <int>{},
+    this.productTypeFilter = ReportProductTypeFilter.all,
     this.useDefaultInventoryWarehouse = true,
   });
 
@@ -37,6 +39,7 @@ class ReportsFilterState {
   final ReportType selectedType;
   final int? warehouseId;
   final Set<int> productIds;
+  final ReportProductTypeFilter productTypeFilter;
   final bool useDefaultInventoryWarehouse;
 
   bool get isSingleDay =>
@@ -51,6 +54,7 @@ class ReportsFilterState {
     int? warehouseId,
     bool clearWarehouseId = false,
     Set<int>? productIds,
+    ReportProductTypeFilter? productTypeFilter,
     bool? useDefaultInventoryWarehouse,
   }) {
     return ReportsFilterState(
@@ -59,6 +63,7 @@ class ReportsFilterState {
       selectedType: selectedType ?? this.selectedType,
       warehouseId: clearWarehouseId ? null : (warehouseId ?? this.warehouseId),
       productIds: productIds ?? this.productIds,
+      productTypeFilter: productTypeFilter ?? this.productTypeFilter,
       useDefaultInventoryWarehouse:
           useDefaultInventoryWarehouse ?? this.useDefaultInventoryWarehouse,
     );
@@ -124,8 +129,26 @@ class ReportFilterNotifier extends Notifier<ReportsFilterState> {
     state = state.copyWith(productIds: Set<int>.unmodifiable(productIds));
   }
 
+  void setProductTypeFilter(ReportProductTypeFilter productTypeFilter) {
+    state = state.copyWith(
+      productTypeFilter: productTypeFilter,
+      productIds: const <int>{},
+    );
+  }
+
   void clearProductIds() {
     state = state.copyWith(productIds: const <int>{});
+  }
+
+  void resetFilters() {
+    final now = ref.read(clockProvider).now();
+    final today = _normalizeDay(now);
+    state = ReportsFilterState(
+      fromDate: today,
+      toDate: today,
+      selectedType: state.selectedType,
+      useDefaultInventoryWarehouse: true,
+    );
   }
 }
 
@@ -141,13 +164,16 @@ final reportsWarehousesProvider = FutureProvider<List<Warehouse>>((ref) async {
   return getWarehouses(isActive: true);
 }, retry: _noRetry);
 
-/// Loads active products for the report product multi-select filter.
+/// Loads active main (non-variant) products for the report product multi-select
+/// filter. Stock balances are tracked on main products, and filtering by a main
+/// product also matches sales of its variants.
 final reportsFilterProductsProvider = FutureProvider<List<Product>>((
   ref,
 ) async {
   ref.watch(catalogVersionProvider);
   final getProducts = await ref.watch(getProductsUseCaseProvider.future);
-  return getProducts(const ProductFilter(isActive: true));
+  final products = await getProducts(const ProductFilter(isActive: true));
+  return products.where((p) => !p.isVariant).toList(growable: false);
 }, retry: _noRetry);
 
 /// UI state for [ReportsScreen] holding the active filter, loaded report
@@ -160,6 +186,7 @@ class ReportsViewState {
     this.warehouseId,
     this.statsWarehouseId,
     this.productIds = const <int>{},
+    this.productTypeFilter = ReportProductTypeFilter.all,
     this.financialReport,
     this.inventoryReport,
     this.isExporting = false,
@@ -171,6 +198,7 @@ class ReportsViewState {
   final int? warehouseId;
   final int? statsWarehouseId;
   final Set<int> productIds;
+  final ReportProductTypeFilter productTypeFilter;
   final DailyFinancialReport? financialReport;
   final DailyInventoryReport? inventoryReport;
   final bool isExporting;
@@ -189,6 +217,7 @@ class ReportsViewState {
     int? warehouseId,
     int? statsWarehouseId,
     Set<int>? productIds,
+    ReportProductTypeFilter? productTypeFilter,
     DailyFinancialReport? financialReport,
     DailyInventoryReport? inventoryReport,
     bool? isExporting,
@@ -201,6 +230,7 @@ class ReportsViewState {
       warehouseId: warehouseId ?? this.warehouseId,
       statsWarehouseId: statsWarehouseId ?? this.statsWarehouseId,
       productIds: productIds ?? this.productIds,
+      productTypeFilter: productTypeFilter ?? this.productTypeFilter,
       financialReport: clearReports
           ? null
           : (financialReport ?? this.financialReport),
@@ -255,6 +285,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
           filter.fromDate,
           toDate: filter.toDate,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
           statsWarehouseId: statsWarehouseId,
         );
         return ReportsViewState(
@@ -264,25 +295,33 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
           warehouseId: filter.warehouseId,
           statsWarehouseId: statsWarehouseId,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
           financialReport: report,
         );
       case ReportType.dailyInventory:
         final useCase = await ref.read(
           getDailyInventoryReportUseCaseProvider.future,
         );
+        // Until the user picks a scope explicitly, the inventory report
+        // defaults to the main warehouse instead of "all warehouses".
+        final inventoryWarehouseId = filter.useDefaultInventoryWarehouse
+            ? Warehouse.defaultWarehouseId
+            : filter.warehouseId;
         final report = await useCase(
           filter.fromDate,
           toDate: filter.toDate,
-          warehouseId: filter.warehouseId,
+          warehouseId: inventoryWarehouseId,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
         );
         return ReportsViewState(
           fromDate: filter.fromDate,
           toDate: filter.toDate,
           selectedType: filter.selectedType,
-          warehouseId: filter.warehouseId,
+          warehouseId: inventoryWarehouseId,
           statsWarehouseId: statsWarehouseId,
           productIds: filter.productIds,
+          productTypeFilter: filter.productTypeFilter,
           inventoryReport: report,
         );
     }
@@ -316,8 +355,20 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
     ref.read(reportFilterProvider.notifier).setProductIds(productIds);
   }
 
+  Future<void> setProductTypeFilter(
+    ReportProductTypeFilter productTypeFilter,
+  ) async {
+    ref
+        .read(reportFilterProvider.notifier)
+        .setProductTypeFilter(productTypeFilter);
+  }
+
   Future<void> clearProductIds() async {
     ref.read(reportFilterProvider.notifier).clearProductIds();
+  }
+
+  Future<void> resetFilters() async {
+    ref.read(reportFilterProvider.notifier).resetFilters();
   }
 
   Future<void> refreshReport() async {
@@ -343,6 +394,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
             ? current.warehouseId
             : null,
         productIds: current.productIds,
+        productTypeFilter: current.productTypeFilter,
         statsWarehouseId: current.statsWarehouseId,
         type: current.selectedType,
         share: false,
@@ -373,6 +425,7 @@ class ReportsController extends AsyncNotifier<ReportsViewState> {
             ? current.warehouseId
             : null,
         productIds: current.productIds,
+        productTypeFilter: current.productTypeFilter,
         statsWarehouseId: current.statsWarehouseId,
         type: current.selectedType,
         share: true,

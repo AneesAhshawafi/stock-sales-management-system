@@ -31,7 +31,9 @@
   - `بيع جديد` ← `context.push('/sales/new')`
   - `توريد` ← `context.push('/stock/receipt')`
   - `تصريف` ← `context.push('/stock/issue')`
+  - `تحويل مخزني` ← `context.push('/stock/transfer')`
   - `مصروف` ← `context.push('/cashbox/expense/new')`
+  - `إيداع بنكي` ← `context.push('/cashbox/deposit/new')`
   - `تقرير اليوم` ← `context.go(AppRoutes.reports)`
 
 ---

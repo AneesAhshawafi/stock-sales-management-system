@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -29,11 +30,16 @@ import 'package:stock_sales_management_system/features/products_units/domain/use
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_financial_report.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/daily_inventory_report.dart';
 import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_balance.dart';
+import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_type_filter.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/pdf_export_gateway.dart';
 import 'package:stock_sales_management_system/features/reports/domain/repositories/reports_repository.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/providers/reports_controller.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/report_pdf_preview_screen.dart';
 import 'package:stock_sales_management_system/features/reports/presentation/screens/reports_screen.dart';
+
+final Uint8List _tinyPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+);
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);
@@ -48,6 +54,7 @@ class _FakeReportsRepo implements ReportsRepository {
   int? lastWarehouseId;
   int? lastStatsWarehouseId;
   Set<int> lastProductIds = const <int>{};
+  ReportProductTypeFilter lastProductTypeFilter = ReportProductTypeFilter.all;
 
   @override
   Future<DailyFinancialReport> getDailyFinancialReport(
@@ -55,6 +62,7 @@ class _FakeReportsRepo implements ReportsRepository {
     String? toLocalDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     int? statsWarehouseId,
     TransactionContext? tx,
   }) async {
@@ -62,6 +70,7 @@ class _FakeReportsRepo implements ReportsRepository {
     lastToDate = toLocalDate;
     lastWarehouseId = warehouseId;
     lastProductIds = productIds;
+    lastProductTypeFilter = productTypeFilter;
     lastStatsWarehouseId = statsWarehouseId;
     return DailyFinancialReport(
       date: localDate,
@@ -70,6 +79,7 @@ class _FakeReportsRepo implements ReportsRepository {
       openingDayBalance: const Money(10000),
       warehouseName: statsWarehouseId == 2 ? 'فرع عدن' : 'المخزن الرئيسي',
       filteredProductIds: productIds,
+      productTypeFilter: productTypeFilter,
       endingProductBalances: <ReportProductBalance>[
         ReportProductBalance(
           productId: 1,
@@ -117,17 +127,20 @@ class _FakeReportsRepo implements ReportsRepository {
     String? toLocalDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     TransactionContext? tx,
   }) async {
     lastFromDate = localDate;
     lastToDate = toLocalDate;
     lastWarehouseId = warehouseId;
     lastProductIds = productIds;
+    lastProductTypeFilter = productTypeFilter;
     return DailyInventoryReport(
       date: localDate,
       toDate: toLocalDate,
       warehouseName: warehouseId == 2 ? 'فرع عدن' : null,
       filteredProductIds: productIds,
+      productTypeFilter: productTypeFilter,
       entries: <DailyInventoryEntry>[
         DailyInventoryEntry(
           productId: 1,
@@ -186,6 +199,19 @@ class _FakeProductsRepository implements ProductsRepository {
       unitId: 1,
       unitName: 'كيس',
       sellingPrice: const Money(2500),
+      isActive: true,
+      createdAt: DateTime(2026, 12, 4),
+      updatedAt: DateTime(2026, 12, 4),
+    ),
+    Product(
+      id: 2,
+      name: 'سكر فرعي',
+      productType: ProductType.saleable,
+      unitId: 1,
+      unitName: 'كيس',
+      sellingPrice: const Money(2600),
+      parentProductId: 1,
+      parentProductName: 'سكر',
       isActive: true,
       createdAt: DateTime(2026, 12, 4),
       updatedAt: DateTime(2026, 12, 4),
@@ -252,20 +278,64 @@ void main() {
       await tester.pumpAndSettle();
 
       // Default financial report preview.
-      expect(find.text('التقرير المالي اليومي'), findsWidgets);
-      expect(find.text('2026-12-04'), findsOneWidget);
-      expect(find.text('15,000 ر.ي'), findsWidgets);
-      expect(find.text('مستند مرفق'), findsOneWidget);
+      final listScrollable = find.byType(Scrollable).first;
+      expect(find.text('التقرير المالي'), findsWidgets);
+      expect(find.text('2026-12-04'), findsWidgets);
 
       // Export PDF.
+      await tester.scrollUntilVisible(
+        find.text('تصدير / مشاركة PDF'),
+        200,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('تصدير / مشاركة PDF'));
       await tester.pumpAndSettle();
       expect(fakeGateway.shareCalls, 1);
 
+      await tester.scrollUntilVisible(
+        find.text('15,000 ر.ي'),
+        250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('15,000 ر.ي'), findsWidgets);
+
+      await tester.scrollUntilVisible(
+        find.text('مستند مرفق'),
+        250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('مستند مرفق'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('reports_active_scope_banner')),
+        -250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('reports_active_scope_banner')),
+        findsOneWidget,
+      );
+
       // Switch to Inventory report.
-      await tester.tap(find.text('تقرير حركة المخزون اليومي'));
+      await tester.scrollUntilVisible(
+        find.text('حركة المخزون'),
+        -250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حركة المخزون').first);
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.text('مبيعات (أحمد)'),
+        250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('مبيعات (أحمد)'), findsOneWidget);
       expect(find.text('سكر'), findsOneWidget);
     },
@@ -308,16 +378,48 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Verify ending stock statistics card renders on Financial report.
-      expect(
+      // Ending stock statistics colored cards appear ABOVE the entries list.
+      final listScrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
         find.byKey(const Key('reports_ending_stock_stats_card')),
+        250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      final endingCardFinder = find.byKey(
+        const Key('reports_ending_stock_stats_card'),
+      );
+      expect(endingCardFinder, findsOneWidget);
+      expect(
+        find.byKey(const Key('reports_ending_balance_card_1')),
         findsOneWidget,
       );
       expect(find.text('8 كيس'), findsOneWidget);
 
-      // Change date range and product filter via controller, then bump versions.
+      await tester.scrollUntilVisible(
+        find.text('مبيعات (INV-20261204-0001)'),
+        150,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      if (endingCardFinder.evaluate().isNotEmpty) {
+        expect(
+          tester.getTopLeft(endingCardFinder).dy,
+          lessThan(
+            tester.getTopLeft(find.text('مبيعات (INV-20261204-0001)')).dy,
+          ),
+        );
+      }
+
+      // Product filter provider exposes only main products (excludes variants).
       final element = tester.element(find.byType(ReportsScreen));
       final container = ProviderScope.containerOf(element);
+      final filterProducts = await container.read(
+        reportsFilterProductsProvider.future,
+      );
+      expect(filterProducts.map((p) => p.name).toList(), <String>['سكر']);
+
+      // Change date range and product filter via controller, then bump versions.
       await container
           .read(reportsControllerProvider.notifier)
           .setDateRange(DateTime(2026, 12, 1), DateTime(2026, 12, 3));
@@ -340,6 +442,61 @@ void main() {
       expect(fakeRepo.lastProductIds, <int>{1});
       expect(find.text('2026-12-01'), findsOneWidget);
       expect(find.text('2026-12-03'), findsOneWidget);
+      expect(find.text('النطاق المعروض الآن (مفلتر)'), findsOneWidget);
+
+      // Switch product type filter chips (all / saleableOnly / consumableOnly).
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('reports_product_type_consumable')),
+        -250,
+        scrollable: listScrollable,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('reports_product_type_consumable')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('reports_product_type_consumable')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        fakeRepo.lastProductTypeFilter,
+        ReportProductTypeFilter.consumableOnly,
+      );
+      expect(fakeRepo.lastProductIds, isEmpty);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('reports_product_type_saleable')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reports_product_type_saleable')));
+      await tester.pumpAndSettle();
+      expect(
+        fakeRepo.lastProductTypeFilter,
+        ReportProductTypeFilter.saleableOnly,
+      );
+
+      // Quick reset returns to defaults cleanly.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('reports_reset_filters_button')),
+        250,
+        scrollable: listScrollable,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('reports_reset_filters_button')),
+      );
+      await tester.tap(find.byKey(const Key('reports_reset_filters_button')));
+      await tester.pumpAndSettle();
+      expect(fakeRepo.lastFromDate, '2026-12-04');
+      expect(fakeRepo.lastToDate, isNull);
+      expect(fakeRepo.lastProductIds, isEmpty);
+      expect(fakeRepo.lastProductTypeFilter, ReportProductTypeFilter.all);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('reports_active_scope_banner')),
+        -250,
+        scrollable: listScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('النطاق المعروض الآن'), findsOneWidget);
     },
   );
 
@@ -360,10 +517,12 @@ void main() {
             title: 'معاينة التقرير',
             pdfBytes: Uint8List.fromList(<int>[0x25, 0x50, 0x44, 0x46]),
             onShare: () async {},
+            pageRasterizer: (_) async => <Uint8List>[_tinyPng],
           ),
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byType(InteractiveViewer), findsOneWidget);
       expect(find.text('100%'), findsOneWidget);

@@ -87,7 +87,7 @@ class _StubSettingsRepo implements SettingsRepository {
 
 void main() {
   testWidgets(
-    'HomeScreen displays cash balance, low-stock alert, 5 shortcuts, zero profit/COGS text, and routes cleanly',
+    'HomeScreen displays cash balance, low-stock alert, 7 shortcuts, zero profit/COGS text, and routes cleanly',
     (tester) async {
       final router = GoRouter(
         initialLocation: AppRoutes.home,
@@ -112,9 +112,19 @@ void main() {
                 const Scaffold(body: Text('stock_issue')),
           ),
           GoRoute(
-            path: '/cashbox/expense',
+            path: '/stock/transfer',
+            builder: (context, state) =>
+                const Scaffold(body: Text('stock_transfer')),
+          ),
+          GoRoute(
+            path: '/cashbox/expense/new',
             builder: (context, state) =>
                 const Scaffold(body: Text('cashbox_expense')),
+          ),
+          GoRoute(
+            path: '/cashbox/deposit/new',
+            builder: (context, state) =>
+                const Scaffold(body: Text('cashbox_deposit')),
           ),
           GoRoute(
             path: AppRoutes.reports,
@@ -163,11 +173,13 @@ void main() {
       expect(find.text('مخزون منخفض'), findsOneWidget);
       expect(find.text('حليب مجفف'), findsOneWidget);
 
-      // All 5 shortcuts present.
+      // All 7 shortcuts present.
       expect(find.text('بيع جديد'), findsOneWidget);
       expect(find.text('توريد'), findsOneWidget);
       expect(find.text('تصريف'), findsOneWidget);
+      expect(find.text('تحويل مخزني'), findsOneWidget);
       expect(find.text('مصروف'), findsOneWidget);
+      expect(find.text('إيداع بنكي'), findsOneWidget);
       expect(find.text('تقرير اليوم'), findsOneWidget);
 
       // Zero profit or COGS indicators.
@@ -175,10 +187,26 @@ void main() {
       expect(find.textContaining('أرباح'), findsNothing);
       expect(find.textContaining('تكلفة'), findsNothing);
 
-      // Test navigation to /sales/new and back, then /reports.
+      // Test navigation to /sales/new, /stock/transfer, /cashbox/deposit/new, and /more.
       await tester.tap(find.text('بيع جديد'));
       await tester.pumpAndSettle();
       expect(find.text('sales_new'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('تحويل مخزني'));
+      await tester.tap(find.text('تحويل مخزني'));
+      await tester.pumpAndSettle();
+      expect(find.text('stock_transfer'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('إيداع بنكي'));
+      await tester.tap(find.text('إيداع بنكي'));
+      await tester.pumpAndSettle();
+      expect(find.text('cashbox_deposit'), findsOneWidget);
 
       router.pop();
       await tester.pumpAndSettle();

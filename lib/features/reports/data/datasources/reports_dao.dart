@@ -209,6 +209,7 @@ class ReportsDao {
       SELECT
         sl.sale_id,
         sl.product_id,
+        COALESCE(p.parent_product_id, p.id) AS stock_product_id,
         p.name AS product_name,
         u.name AS unit_name,
         sl.quantity,
@@ -224,12 +225,13 @@ class ReportsDao {
 
   /// Fetches individual non-sale stock movement lines (`opening`, `receipt`,
   /// `issue`, `transfer`, `correction`) for `[startInclusive, endInclusive]`,
-  /// optionally scoped by [warehouseId] and [productIds].
+  /// optionally scoped by [warehouseId], [productIds], and [productTypeDbValue].
   Future<List<Map<String, Object?>>> queryNonSaleStockMovementsForDay({
     required String startInclusive,
     required String endInclusive,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    String? productTypeDbValue,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -245,8 +247,13 @@ class ReportsDao {
     if (productIds.isNotEmpty) {
       final list = productIds.toList(growable: false);
       final placeholders = List<String>.filled(list.length, '?').join(', ');
-      extraClauses.write(' AND l.product_id IN ($placeholders)');
+      extraClauses.write(
+        ' AND COALESCE(p.parent_product_id, l.product_id) IN ($placeholders)',
+      );
       args.addAll(list);
+    } else if (productTypeDbValue != null) {
+      extraClauses.write(' AND p.product_type = ?');
+      args.add(productTypeDbValue);
     }
 
     return executor.rawQuery('''
@@ -283,13 +290,14 @@ class ReportsDao {
   }
 
   /// Fetches `sale` stock movements aggregated per `(product_id, created_by)`
-  /// for `[startInclusive, endInclusive]`, optionally scoped by [warehouseId]
-  /// and [productIds].
+  /// for `[startInclusive, endInclusive]`, optionally scoped by [warehouseId],
+  /// [productIds], and [productTypeDbValue].
   Future<List<Map<String, Object?>>> queryAggregatedSaleMovementsForDay({
     required String startInclusive,
     required String endInclusive,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    String? productTypeDbValue,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -303,8 +311,13 @@ class ReportsDao {
     if (productIds.isNotEmpty) {
       final list = productIds.toList(growable: false);
       final placeholders = List<String>.filled(list.length, '?').join(', ');
-      extraClauses.write(' AND l.product_id IN ($placeholders)');
+      extraClauses.write(
+        ' AND COALESCE(p.parent_product_id, l.product_id) IN ($placeholders)',
+      );
       args.addAll(list);
+    } else if (productTypeDbValue != null) {
+      extraClauses.write(' AND p.product_type = ?');
+      args.add(productTypeDbValue);
     }
 
     return executor.rawQuery('''
@@ -315,7 +328,7 @@ class ReportsDao {
         m.created_by,
         usr.display_name AS operator_name,
         SUM(l.quantity) AS total_quantity,
-        MIN(m.occurred_at) AS first_occurred_at
+        MAX(m.occurred_at) AS latest_occurred_at
       FROM ${DbTables.stockMovements} m
       INNER JOIN ${DbTables.stockMovementLines} l ON l.movement_id = m.id
       INNER JOIN ${DbTables.products} p ON p.id = l.product_id
@@ -331,13 +344,14 @@ class ReportsDao {
   }
 
   /// Computes exact remaining stock balances up to and including [endInclusive]
-  /// for [targetProductIds] (or active saleable products when [targetProductIds]
-  /// is empty) in [warehouseId] (or across all warehouses when null).
+  /// for [targetProductIds] (or active main products matching [productTypeDbValue]
+  /// — all active main products when `null` — when [targetProductIds] is empty)
+  /// in [warehouseId] (or across all warehouses when null).
   Future<List<Map<String, Object?>>> queryEndingStockBalancesAsOf({
     required String endInclusive,
     int? warehouseId,
     Set<int> targetProductIds = const <int>{},
-    bool includeConsumablesWhenUnfiltered = false,
+    String? productTypeDbValue,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -388,12 +402,19 @@ class ReportsDao {
     if (targetProductIds.isNotEmpty) {
       final list = targetProductIds.toList(growable: false);
       final placeholders = List<String>.filled(list.length, '?').join(', ');
-      whereSql = 'WHERE p.id IN ($placeholders)';
+      // Resolve any variant IDs to their parent product so ending stock stats
+      // always reflect the real stock balance instead of showing 0 for variants.
+      whereSql =
+          'WHERE p.id IN (SELECT COALESCE(parent_product_id, id) '
+          'FROM ${DbTables.products} WHERE id IN ($placeholders))';
       args.addAll(list);
-    } else if (includeConsumablesWhenUnfiltered) {
-      whereSql = 'WHERE p.is_active = 1';
+    } else if (productTypeDbValue != null) {
+      whereSql =
+          'WHERE p.is_active = 1 AND p.product_type = ? '
+          'AND p.parent_product_id IS NULL';
+      args.add(productTypeDbValue);
     } else {
-      whereSql = "WHERE p.is_active = 1 AND p.product_type = 'saleable'";
+      whereSql = 'WHERE p.is_active = 1 AND p.parent_product_id IS NULL';
     }
 
     return executor.rawQuery('''

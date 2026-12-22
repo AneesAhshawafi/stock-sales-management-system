@@ -1063,13 +1063,20 @@ class CashboxRepositoryImpl implements CashboxRepository {
       matchedIds.add(id);
     }
 
-    if (offset >= matchedIds.length) {
+    // Reverse after computing chronological running balances so the ledger
+    // displays newest transactions first (occurred_at DESC, id DESC) while
+    // preserving exact historical balanceBefore / balanceAfter per entry.
+    final newestFirstIds = matchedIds.reversed.toList(growable: false);
+    if (offset >= newestFirstIds.length) {
       return const <CashLedgerEntry>[];
     }
 
-    final endIndex = math.min(offset + limit, matchedIds.length);
-    final pageIds = matchedIds.sublist(offset, endIndex);
+    final endIndex = math.min(offset + limit, newestFirstIds.length);
+    final pageIds = newestFirstIds.sublist(offset, endIndex);
     final detailedRows = await _dao.queryEntriesByIds(pageIds, tx: tx);
+    final detailedById = <int, Map<String, Object?>>{
+      for (final row in detailedRows) row['id']! as int: row,
+    };
     final docsBySource = _documentsRepository == null
         ? const <int, List<DocumentAttachment>>{}
         : await _documentsRepository.listBySourceIds(
@@ -1079,8 +1086,9 @@ class CashboxRepositoryImpl implements CashboxRepository {
           );
 
     final entries = <CashLedgerEntry>[];
-    for (final row in detailedRows) {
-      final id = row['id']! as int;
+    for (final id in pageIds) {
+      final row = detailedById[id];
+      if (row == null) continue;
       final computedBalances = runningBalancesById[id]!;
       var entry = _mapRow(
         row,

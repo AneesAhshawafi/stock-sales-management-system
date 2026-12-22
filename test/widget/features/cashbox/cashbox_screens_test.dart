@@ -130,8 +130,10 @@ class _FakeMediaPicker implements DocumentMediaPicker {
   final PickedDocumentMedia media;
 
   @override
-  Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source) async =>
-      media;
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  }) async => media;
 }
 
 class _FakeCashboxRepository implements CashboxRepository {

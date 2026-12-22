@@ -9,7 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
 import 'package:stock_sales_management_system/core/database/app_database.dart';
 import 'package:stock_sales_management_system/core/database/database_schema_v1.dart';
-import 'package:stock_sales_management_system/core/database/database_schema_v2.dart';
+import 'package:stock_sales_management_system/core/database/database_schema_v3.dart';
 import 'package:stock_sales_management_system/core/domain/app_failure.dart';
 import 'package:stock_sales_management_system/core/domain/clock.dart';
 import 'package:stock_sales_management_system/features/backup_restore/data/repositories/backup_repository_impl.dart';
@@ -177,7 +177,7 @@ void main() {
         archiveBytes,
         fileName: result.fileName,
       );
-      expect(summary.schemaVersion, DatabaseSchemaV2.version);
+      expect(summary.schemaVersion, DatabaseSchemaV3.version);
       expect(summary.documentCount, 1);
       expect(summary.tableRowCounts['products'], 1);
       expect(summary.tableRowCounts['documents'], 1);
@@ -304,7 +304,7 @@ void main() {
         final json = Map<String, Object?>.from(
           jsonDecode(utf8.decode(entry.content as List<int>)) as Map,
         );
-        json['schema_version'] = DatabaseSchemaV2.version + 5;
+        json['schema_version'] = DatabaseSchemaV3.version + 5;
         final bytes = utf8.encode(jsonEncode(json));
         newerArchive.addFile(ArchiveFile(entry.name, bytes.length, bytes));
       } else {
@@ -407,17 +407,14 @@ void main() {
               .single
               .values
               .single,
-          DatabaseSchemaV2.version,
+          DatabaseSchemaV3.version,
         );
         final products = await restoredDb.query(DbTables.products);
         expect(products, hasLength(1));
         expect(products.single['name'], 'قهوة يمنية');
         final warehouses = await restoredDb.query(DbTables.warehouses);
         expect(warehouses, hasLength(1));
-        expect(
-          warehouses.single['name'],
-          DatabaseSchemaV2.defaultWarehouseName,
-        );
+        expect(warehouses.single['name'], 'المخزن الرئيسي');
       } finally {
         if (legacyDir.existsSync()) {
           await legacyDir.delete(recursive: true);

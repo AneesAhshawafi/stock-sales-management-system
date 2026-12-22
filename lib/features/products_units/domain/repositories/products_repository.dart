@@ -27,6 +27,7 @@ abstract interface class ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   });
 
@@ -40,6 +41,7 @@ abstract interface class ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   });
 
@@ -54,6 +56,9 @@ abstract interface class ProductsRepository {
   /// Returns `true` when [id] is referenced in `stock_movement_lines` or
   /// `sale_lines`.
   Future<bool> isProductReferenced(int id, {TransactionContext? tx});
+
+  /// Returns `true` when at least one product has [id] as its parent.
+  Future<bool> hasVariants(int id, {TransactionContext? tx});
 
   /// Returns `true` when [id] has been sold in `sale_lines`.
   Future<bool> hasSaleLines(int id, {TransactionContext? tx});

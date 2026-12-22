@@ -13,7 +13,7 @@
 - **بوابة الترحيب لأول تشغيل (`lib/app/app.dart`):**
   - يراقب `_StockSalesAppView` مزود `onboardingCompletedProvider` (إلا عند تمرير `router` مخصص في اختبارات الـ Widget).
   - يعرض `WelcomeOnboardingScreen` **فقط** عندما يكون `onboardingAsync.value == false` (وليس عند `AsyncLoading` أو `AsyncError`؛ وذلك حتى تمر اختبارات الدخان والشاشة التي لا تحقن `appDatabaseProvider`).
-- **اعتماديات `pubspec.yaml` الرئيسية:** `flutter_riverpod`, `go_router`, `sqflite` (`sqflite_common_ffi` في الاختبارات), `path_provider`, `path`, `intl`, `lucide_icons_flutter`, `image_picker`, `image`, `file_picker`, `archive`, `crypto`, `pdf`, `printing`, `share_plus`, `url_launcher`.
+- **اعتماديات `pubspec.yaml` الرئيسية:** `flutter_riverpod`, `go_router`, `sqflite` (`sqflite_common_ffi` في الاختبارات), `path_provider`, `path`, `intl`, `lucide_icons_flutter`, `camera` (CameraX داخل التطبيق), `image_picker` (للمعرض), `image`, `file_picker`, `archive`, `crypto`, `pdf`, `printing`, `share_plus`, `url_launcher`.
 
 ---
 
@@ -32,7 +32,8 @@
   - `app_paths.dart` — `AppRootDirectoryProvider`, `PathProviderRootDirectoryProvider`, `AppPaths`
   - `database_schema_v1.dart` — `DbTables` (`v1Tables` + `all`), `AppSettingKeys`, `DatabaseSchemaV1`
   - `database_schema_v2.dart` — `DatabaseSchemaV2` (`version = 2`, الترحيل التلقائي `v1 -> v2`, المخزن الرئيسي رقم `1`)
-  - `app_database.dart` — `AppDatabase` (الافتراضي `v2` مع `DatabaseSchemaV2.upgrade`), `SqliteTransactionContext`, `SqliteTransactionRunner`
+  - `database_schema_v3.dart` — `DatabaseSchemaV3` (`version = 3`, الترحيل التلقائي `v2 -> v3`, دعم الأصناف الفرعية عبر `products.parent_product_id`)
+  - `app_database.dart` — `AppDatabase` (الافتراضي `v3` مع `DatabaseSchemaV3.upgrade`), `SqliteTransactionContext`, `SqliteTransactionRunner`
 - **حقن الاعتماديات (`lib/core/di/`):**
   - `core_providers.dart` + ملف `<feature>_providers.dart` لكل فتشر.
 - **التوجيه والهيكل والسمة (`lib/core/router/` و `lib/core/presentation/`):**
@@ -130,7 +131,7 @@
 
 ### ملخص الجداول الـ 11 (`DbTables` — Schema v2)
 1. `units`: `(id, name, is_active, created_at)` + فهرس فريد `idx_units_name_unique` على `lower(trim(name))`.
-2. `products`: `(id, name, product_type ['saleable'|'consumable'], unit_id -> units, selling_price_minor, low_stock_threshold, is_active, created_at, updated_at)` + قيد `product_type != 'consumable' OR selling_price_minor IS NULL`.
+2. `products`: `(id, name, product_type ['saleable'|'consumable'], unit_id -> units, selling_price_minor, low_stock_threshold, is_active, created_at, updated_at, parent_product_id -> products [v3])` + قيد `product_type != 'consumable' OR selling_price_minor IS NULL` + فهرس `idx_products_parent_product_id`.
 3. `users`: `(id, display_name, is_active)`.
 4. `warehouses` *(v2)*: `(id, name, is_default, is_active, created_at, updated_at)` + فهرس فريد `idx_warehouses_name_unique`؛ البذرة الأولية `(1, 'المخزن الرئيسي', 1, 1)`.
 5. `sales`: `(id, invoice_number [UNIQUE], warehouse_id -> warehouses [DEFAULT 1], occurred_at, created_by -> users, status ['draft'|'posted'|'reversed'], total_minor, created_at)`.
@@ -194,7 +195,7 @@
 - **ملفات الاختبار:**
   - `test/architecture_check_test.dart`, `test/smoke_test.dart`, `test/p1_assets_and_icons_test.dart`, `test/widget/app_shell_test.dart`, `test/widget/core/working_date_widget_test.dart`
   - `test/unit/core/`: `app_failure_test.dart`, `app_paths_test.dart`, `clock_and_iso_date_test.dart`, `local_user_test.dart`, `money_test.dart`, `scaled_quantity_test.dart`
-  - `test/integration/core/`: `app_database_schema_v1_test.dart`, `app_database_schema_v2_test.dart`, `core_providers_test.dart`, و`test/integration/e2e_full_lifecycle_test.dart`.
+  - `test/integration/core/`: `app_database_schema_v1_test.dart`, `app_database_schema_v2_test.dart`, `app_database_schema_v3_test.dart`, `core_providers_test.dart`, و`test/integration/e2e_full_lifecycle_test.dart`.
 - **مزالق للذكاء الاصطناعي:**
   - لا تستخدم `dart format .` على ويندوز إذا كان مجلد `build/` موجوداً بسبب حد `MAX_PATH`؛ استخدم دائماً `dart format lib test tool`.
   - في اختبارات الـ Widget التي تشغّل `StockSalesApp()` دون قاعدة بيانات، `onboardingCompletedProvider` يعطي `AsyncError`، ولذلك `showWelcome` يفحص `== false` تحديداً.

@@ -5,7 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../domain/transaction_runner.dart';
 import 'database_schema_v1.dart';
-import 'database_schema_v2.dart';
+import 'database_schema_v3.dart';
 
 /// Optional callback invoked inside [AppDatabase]'s upgrade transaction before
 /// any schema migration statements run.
@@ -52,9 +52,9 @@ class AppDatabase {
   AppDatabase({
     required this.databaseFactory,
     required this.databasePath,
-    this.version = DatabaseSchemaV2.version,
+    this.version = DatabaseSchemaV3.version,
     this.onBeforeUpgradeSnapshot,
-    this.onUpgrade = DatabaseSchemaV2.upgrade,
+    this.onUpgrade = DatabaseSchemaV3.upgrade,
   });
 
   final DatabaseFactory databaseFactory;

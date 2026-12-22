@@ -170,11 +170,14 @@ class _DocumentAttachmentFieldState extends State<DocumentAttachmentField> {
 
   Future<void> _pickAndEdit(DocumentMediaSource source) async {
     if (!widget.enabled || widget.isReadOnly || _isLoading) return;
-    setState(() => _localError = null);
+    setState(() {
+      _isLoading = true;
+      _localError = null;
+    });
 
     try {
       final picker = _resolveMediaPicker();
-      final picked = await picker.pickDocument(source);
+      final picked = await picker.pickDocument(source, context: context);
       if (!mounted || picked == null) return;
 
       await _openScannerForBytes(
@@ -188,6 +191,10 @@ class _DocumentAttachmentFieldState extends State<DocumentAttachmentField> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _localError = AppErrorMessages.documentStorageFailed);
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 

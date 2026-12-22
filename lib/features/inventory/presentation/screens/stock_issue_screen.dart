@@ -390,6 +390,7 @@ class _StockIssueScreenState extends ConsumerState<StockIssueScreen> {
                         MultiDocumentAttachmentField(
                           label: 'صور إذن التصريف (اختياري)',
                           documentType: DocumentType.issuePermit,
+                          enabled: !_isSaving,
                           drafts: _addedDrafts,
                           existingAttachments: _existingAttachments,
                           removedAttachmentIds: _removedAttachmentIds,

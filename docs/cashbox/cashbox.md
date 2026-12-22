@@ -38,7 +38,7 @@
 | `transactionDetailsPattern` | `/cashbox/transactions/:id` (`cashbox-transaction-details`) | `CashTransactionDetailsScreen` | `rootNavigatorKey` |
 
 - زر الرجوع الموحد: `CashboxBackButton`.
-- الاختصارات السريعة في `HomeScreen` تفتح `/cashbox/expense/new` عبر `CashboxRoutes.newExpense` وليس `/cashbox/expense`.
+- الاختصارات السريعة في `HomeScreen` تفتح `/cashbox/expense/new` (`CashboxRoutes.newExpense`) و`/cashbox/deposit/new` (`CashboxRoutes.newBankDeposit`).
 
 ---
 
@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | `GetCurrentCashBalanceUseCase` | الرصيد الحالي للخزنة (`SUM(in) - SUM(out)`) | — |
 | `HasCashOpeningBalanceUseCase` | وجود سجل `opening` بحالة `posted` أو `reversed` | — |
-| `GetCashLedgerUseCase` | استرجاع الحركات مرتبة `(occurred_at ASC, id ASC)` مع `balanceBefore`/`balanceAfter` والمرفقات المتعددة | — |
+| `GetCashLedgerUseCase` | استرجاع الحركات مرتبة الأحدث أولاً `(occurred_at DESC, id DESC)` مع احتساب `balanceBefore`/`balanceAfter` بترتيب تصاعدي `(occurred_at ASC, id ASC)` قبل العكس وتطبيق التصفح، مع المرفقات المتعددة | — |
 | `GetCashTransactionDetailsUseCase` | جلب تفاصيل حركة واحدة مع الرصيد قبل/بعد والمرفقات المتعددة | `NotFoundFailure` |
 | `PostCashOpeningBalanceUseCase` | يسجل الرصيد الافتتاحي الوحيد للخزنة (`amount >= 0`) | `InvalidAmountFailure`, `DuplicateOpeningBalanceFailure(cashbox)` |
 | `PostCashExpenseUseCase` | مصروف (`amount > 0` + `description` إجباري) + فحص زمني للرصيد + تثبيت المرفقات المتعددة | `InvalidAmountFailure`, `ValidationFailure('empty_expense_description')`, `ZeroOpeningConfirmationRequiredFailure(cashbox)`, `InsufficientCashFailure` |
@@ -84,7 +84,7 @@
   - `idx_cash_transactions_single_opening` (فهرس جزئي فريد يمنع أكثر من رصيد افتتاحي واحد للخزنة).
   - `idx_cash_transactions_sale_id`, `idx_cash_transactions_reversed_id` (فريدة).
   - `trg_cash_transactions_positive_amount_insert` / `_update`: تمنع `amount_minor <= 0` لغير `'opening'`.
-- **إعادة احتساب الأرصدة التراكمية:** `balanceBefore` و`balanceAfter` يُحسبان ديناميكياً وبحتمية في الاستعلام بترتيب `(occurred_at ASC, id ASC)` بعد أي عملية أو عكس حتى لو أُدخلت حركة بتاريخ ماضٍ.
+- **إعادة احتساب الأرصدة التراكمية:** `balanceBefore` و`balanceAfter` يُحسبان ديناميكياً وبحتمية في الاستعلام بترتيب تصاعدي `(occurred_at ASC, id ASC)` بعد أي عملية أو عكس حتى لو أُدخلت حركة بتاريخ ماضٍ، ثم تُعكس قائمة العرض لتُرجع الأحدث أولاً `(occurred_at DESC, id DESC)`.
 
 ---
 

@@ -437,6 +437,7 @@ class _StockReceiptScreenState extends ConsumerState<StockReceiptScreen> {
                               : 'صور مستند التوريد (اختياري)',
                           documentType: DocumentType.receiptSlip,
                           isRequired: isDocumentRequired,
+                          enabled: !_isSaving,
                           drafts: _addedDrafts,
                           existingAttachments: _existingAttachments,
                           removedAttachmentIds: _removedAttachmentIds,

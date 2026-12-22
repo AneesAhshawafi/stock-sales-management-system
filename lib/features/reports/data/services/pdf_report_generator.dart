@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:stock_sales_management_system/core/data/app_paths.dart';
@@ -13,6 +15,7 @@ import 'package:stock_sales_management_system/features/inventory/domain/entities
 import '../../domain/entities/daily_financial_report.dart';
 import '../../domain/entities/daily_inventory_report.dart';
 import '../../domain/entities/report_product_balance.dart';
+import '../../domain/entities/report_product_type_filter.dart';
 import '../../domain/entities/report_type.dart';
 
 typedef FontAssetLoader = Future<ByteData> Function(String assetPath);
@@ -41,12 +44,17 @@ class PdfReportGenerator {
   final FontAssetLoader _fontLoader;
   final ReportAttachmentLoader? _attachmentLoader;
 
+  /// Creates a `Cairo` [pw.TtfFont] with `U+FEF1` (isolated Arabic Yeh in
+  /// `ر.ي` / `شاي`) mapped to Cairo's native `U+064A` glyph.
+  static pw.TtfFont createPatchedCairoFont(ByteData data) =>
+      _CairoArabicTtfFont(data);
+
   Future<pw.ThemeData> _loadTheme() async {
     final regularData = await _fontLoader(_regularFontAsset);
     final boldData = await _fontLoader(_boldFontAsset);
     return pw.ThemeData.withFont(
-      base: pw.Font.ttf(regularData),
-      bold: pw.Font.ttf(boldData),
+      base: createPatchedCairoFont(regularData),
+      bold: createPatchedCairoFont(boldData),
     );
   }
 
@@ -73,9 +81,52 @@ class PdfReportGenerator {
     }
   }
 
-  pw.MemoryImage? _tryDecodeImage(Uint8List bytes) {
+  static const int _maxAttachmentSidePx = 1200;
+
+  /// Normalizes every attachment photo off the UI isolate before embedding it
+  /// in the PDF: decodes, fixes EXIF orientation, caps the longest dimension at
+  /// [_maxAttachmentSidePx] (preserving aspect ratio), and re-encodes as
+  /// baseline JPEG. Returns `null` when decoding/encoding fails so a single
+  /// bad image never crashes the whole report.
+  static Future<Uint8List?> _normalizeAttachmentForPdf(Uint8List bytes) async {
     try {
-      return pw.MemoryImage(bytes);
+      return await Isolate.run(() {
+        final decoded = img.decodeImage(bytes);
+        if (decoded == null) return null;
+        final oriented = img.bakeOrientation(decoded);
+        final img.Image resized;
+        if (oriented.width > _maxAttachmentSidePx ||
+            oriented.height > _maxAttachmentSidePx) {
+          if (oriented.width >= oriented.height) {
+            resized = img.copyResize(
+              oriented,
+              width: _maxAttachmentSidePx,
+              interpolation: img.Interpolation.average,
+            );
+          } else {
+            resized = img.copyResize(
+              oriented,
+              height: _maxAttachmentSidePx,
+              interpolation: img.Interpolation.average,
+            );
+          }
+        } else {
+          resized = oriented;
+        }
+        return Uint8List.fromList(img.encodeJpg(resized, quality: 78));
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<pw.MemoryImage?> _tryDecodeImage(Uint8List bytes) async {
+    try {
+      final normalized = await _normalizeAttachmentForPdf(bytes);
+      if (normalized == null || normalized.isEmpty) {
+        return null;
+      }
+      return pw.MemoryImage(normalized);
     } catch (_) {
       return null;
     }
@@ -94,7 +145,7 @@ class PdfReportGenerator {
       for (var j = 0; j < paths.length; j++) {
         final bytes = await _loadAttachmentBytes(paths[j]);
         if (bytes != null && bytes.isNotEmpty) {
-          final image = _tryDecodeImage(bytes);
+          final image = await _tryDecodeImage(bytes);
           if (image != null) {
             final suffix = paths.length > 1 ? ' (${j + 1})' : '';
             attachments.add(
@@ -115,6 +166,10 @@ class PdfReportGenerator {
       subtitleParts.add(
         'مفلتر حسب المنتجات (${report.filteredProductIds.length})',
       );
+    } else if (report.productTypeFilter != ReportProductTypeFilter.all) {
+      subtitleParts.add(
+        'نطاق المنتجات: ${report.productTypeFilter.arabicLabel}',
+      );
     }
     if (report.warehouseName != null) {
       subtitleParts.add('مخزن الباقي: ${report.warehouseName}');
@@ -122,41 +177,38 @@ class PdfReportGenerator {
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
+        maxPages: 100,
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          textDirection: pw.TextDirection.rtl,
+          theme: theme,
+        ),
         build: (context) => <pw.Widget>[
-          pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: <pw.Widget>[
-                _buildHeader(
-                  title: ReportType.dailyFinancial.arabicTitle,
-                  date: report.periodLabel,
-                  subtitle: subtitleParts.join(' • '),
-                ),
-                pw.SizedBox(height: 12),
-                _buildFinancialSummaryRow(report),
-                pw.SizedBox(height: 14),
-                if (report.entries.isEmpty)
-                  _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذه الفترة.')
-                else
-                  _buildFinancialTable(report),
-                if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 16),
-                  _buildEndingStockBalancesSection(
-                    report.endingProductBalances,
-                    endDate: report.effectiveEndDate,
-                    warehouseName: report.warehouseName,
-                  ),
-                ],
-                if (attachments.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 18),
-                  _buildAttachmentsAppendix(attachments),
-                ],
-              ],
-            ),
+          _buildHeader(
+            title: ReportType.dailyFinancial.arabicTitle,
+            date: report.periodLabel,
+            subtitle: subtitleParts.join(' • '),
           ),
+          pw.SizedBox(height: 12),
+          _buildFinancialSummaryRow(report),
+          if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 14),
+            ..._buildEndingStockBalancesSection(
+              report.endingProductBalances,
+              endDate: report.effectiveEndDate,
+              warehouseName: report.warehouseName,
+            ),
+          ],
+          pw.SizedBox(height: 14),
+          if (report.entries.isEmpty)
+            _buildEmptyBox('لا توجد عمليات مالية مسجلة لهذه الفترة.')
+          else
+            _buildFinancialTable(report),
+          if (attachments.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 18),
+            ..._buildAttachmentsAppendix(attachments),
+          ],
         ],
       ),
     );
@@ -177,7 +229,7 @@ class PdfReportGenerator {
       for (var j = 0; j < paths.length; j++) {
         final bytes = await _loadAttachmentBytes(paths[j]);
         if (bytes != null && bytes.isNotEmpty) {
-          final image = _tryDecodeImage(bytes);
+          final image = await _tryDecodeImage(bytes);
           if (image != null) {
             final suffix = paths.length > 1 ? ' (${j + 1})' : '';
             attachments.add(
@@ -197,44 +249,43 @@ class PdfReportGenerator {
       'ملخص حركات المخزون والمبيعات المجمعة',
       if (report.warehouseName != null) 'المخزن: ${report.warehouseName}',
       if (report.isProductFiltered)
-        'مفلتر حسب المنتجات (${report.filteredProductIds.length})',
+        'مفلتر حسب المنتجات (${report.filteredProductIds.length})'
+      else if (report.productTypeFilter != ReportProductTypeFilter.all)
+        'نطاق المنتجات: ${report.productTypeFilter.arabicLabel}',
     ];
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
+        maxPages: 100,
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          textDirection: pw.TextDirection.rtl,
+          theme: theme,
+        ),
         build: (context) => <pw.Widget>[
-          pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: <pw.Widget>[
-                _buildHeader(
-                  title: ReportType.dailyInventory.arabicTitle,
-                  date: report.periodLabel,
-                  subtitle: subtitleParts.join(' • '),
-                ),
-                pw.SizedBox(height: 14),
-                if (report.entries.isEmpty)
-                  _buildEmptyBox('لا توجد حركات مخزون مسجلة لهذه الفترة.')
-                else
-                  _buildInventoryTable(report),
-                if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 16),
-                  _buildEndingStockBalancesSection(
-                    report.endingProductBalances,
-                    endDate: report.effectiveEndDate,
-                    warehouseName: report.warehouseName,
-                  ),
-                ],
-                if (attachments.isNotEmpty) ...<pw.Widget>[
-                  pw.SizedBox(height: 18),
-                  _buildAttachmentsAppendix(attachments),
-                ],
-              ],
-            ),
+          _buildHeader(
+            title: ReportType.dailyInventory.arabicTitle,
+            date: report.periodLabel,
+            subtitle: subtitleParts.join(' • '),
           ),
+          if (report.endingProductBalances.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 14),
+            ..._buildEndingStockBalancesSection(
+              report.endingProductBalances,
+              endDate: report.effectiveEndDate,
+              warehouseName: report.warehouseName,
+            ),
+          ],
+          pw.SizedBox(height: 14),
+          if (report.entries.isEmpty)
+            _buildEmptyBox('لا توجد حركات مخزون مسجلة لهذه الفترة.')
+          else
+            _buildInventoryTable(report),
+          if (attachments.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 18),
+            ..._buildAttachmentsAppendix(attachments),
+          ],
         ],
       ),
     );
@@ -499,128 +550,156 @@ class PdfReportGenerator {
     );
   }
 
-  /// Renders remaining stock statistics per product in RTL-reversed `pw.Table`
-  /// columns (`المنتج` | `الوحدة` | `الكمية المتبقية` right-to-left).
-  pw.Widget _buildEndingStockBalancesSection(
+  /// Renders remaining stock statistics per product as clear color-coded cards
+  /// (red when out of stock, amber when low, teal when available).
+  List<pw.Widget> _buildEndingStockBalancesSection(
     List<ReportProductBalance> balances, {
     required String endDate,
     String? warehouseName,
   }) {
     final warehouseSuffix = warehouseName != null ? ' • $warehouseName' : '';
-    final rows = <pw.TableRow>[
-      pw.TableRow(
-        decoration: pw.BoxDecoration(
-          border: pw.Border(
-            bottom: pw.BorderSide(color: _borderColor, width: 1),
-          ),
+    const cardSpacing = 8.0;
+    const cardWidth = 166.0;
+
+    return <pw.Widget>[
+      pw.Text(
+        'الكميات المتبقية حتى $endDate$warehouseSuffix',
+        style: pw.TextStyle(
+          fontSize: 11.5,
+          fontWeight: pw.FontWeight.bold,
+          color: _textPrimary,
         ),
+      ),
+      pw.SizedBox(height: 8),
+      pw.Wrap(
+        spacing: cardSpacing,
+        runSpacing: cardSpacing,
         children: <pw.Widget>[
-          _headerCell('الكمية المتبقية'),
-          _headerCell('الوحدة'),
-          _headerCell('المنتج'),
+          for (final item in balances) _buildEndingBalanceCard(item, cardWidth),
         ],
       ),
     ];
+  }
 
-    for (final item in balances) {
-      rows.add(
-        pw.TableRow(
-          decoration: pw.BoxDecoration(
-            border: pw.Border(
-              bottom: pw.BorderSide(color: _borderColor, width: 0.5),
-            ),
-          ),
-          children: <pw.Widget>[
-            _dataCell(
-              item.remainingBalance.toDisplayString(),
-              color: _primaryColor,
-              bold: true,
-            ),
-            _dataCell(item.unitName),
-            _dataCell(item.productName, bold: true),
-          ],
-        ),
-      );
+  pw.Widget _buildEndingBalanceCard(ReportProductBalance item, double width) {
+    final scaled = item.remainingBalance.scaledValue;
+    final isEmpty = scaled <= 0;
+    final isLow = !isEmpty && scaled <= 5000;
+
+    final PdfColor bg;
+    final PdfColor border;
+    final PdfColor accent;
+    final String statusLabel;
+
+    if (isEmpty) {
+      bg = PdfColor.fromInt(0xFFFEF2F2);
+      border = PdfColor.fromInt(0xFFFCA5A5);
+      accent = _outgoingColor;
+      statusLabel = 'نفد المخزون';
+    } else if (isLow) {
+      bg = PdfColor.fromInt(0xFFFFFBEB);
+      border = PdfColor.fromInt(0xFFFCD34D);
+      accent = PdfColor.fromInt(0xFFD97706);
+      statusLabel = 'رصيد منخفض';
+    } else {
+      bg = PdfColor.fromInt(0xFFF0FDFA);
+      border = PdfColor.fromInt(0xFF5EEAD4);
+      accent = _incomingColor;
+      statusLabel = 'متوفر';
     }
 
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      children: <pw.Widget>[
-        pw.Text(
-          'إحصائيات الباقي من المنتجات حتى $endDate$warehouseSuffix',
-          style: pw.TextStyle(
-            fontSize: 11.5,
-            fontWeight: pw.FontWeight.bold,
-            color: _textPrimary,
+    return pw.Container(
+      width: width,
+      padding: const pw.EdgeInsets.all(8),
+      decoration: pw.BoxDecoration(
+        color: bg,
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+        border: pw.Border.all(color: border, width: 0.9),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: <pw.Widget>[
+          pw.Text(
+            statusLabel,
+            style: pw.TextStyle(
+              fontSize: 8,
+              fontWeight: pw.FontWeight.bold,
+              color: accent,
+            ),
           ),
-        ),
-        pw.SizedBox(height: 6),
-        pw.Table(
-          border: pw.TableBorder.all(color: _borderColor, width: 0.75),
-          columnWidths: const <int, pw.TableColumnWidth>{
-            0: pw.FlexColumnWidth(1.4),
-            1: pw.FlexColumnWidth(1.2),
-            2: pw.FlexColumnWidth(2.4),
-          },
-          children: rows,
-        ),
-      ],
+          pw.SizedBox(height: 2),
+          pw.Text(
+            item.productName,
+            style: pw.TextStyle(
+              fontSize: 10,
+              fontWeight: pw.FontWeight.bold,
+              color: _textPrimary,
+            ),
+          ),
+          pw.SizedBox(height: 3),
+          pw.Text(
+            '${item.remainingBalance.toDisplayString()} ${item.unitName}',
+            style: pw.TextStyle(
+              fontSize: 11.5,
+              fontWeight: pw.FontWeight.bold,
+              color: accent,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  pw.Widget _buildAttachmentsAppendix(List<_PdfAttachmentItem> items) {
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      children: <pw.Widget>[
-        pw.Text(
-          'ملحق صور المستندات المرفقة',
-          style: pw.TextStyle(
-            fontSize: 12,
-            fontWeight: pw.FontWeight.bold,
-            color: _textPrimary,
+  List<pw.Widget> _buildAttachmentsAppendix(List<_PdfAttachmentItem> items) {
+    return <pw.Widget>[
+      pw.Text(
+        'ملحق صور المستندات المرفقة',
+        style: pw.TextStyle(
+          fontSize: 12,
+          fontWeight: pw.FontWeight.bold,
+          color: _textPrimary,
+        ),
+      ),
+      pw.SizedBox(height: 8),
+      for (final item in items)
+        pw.Container(
+          margin: const pw.EdgeInsets.only(bottom: 12),
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            color: PdfColors.white,
+            border: pw.Border.all(color: _borderColor, width: 0.75),
+            borderRadius: pw.BorderRadius.circular(6),
+          ),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: <pw.Widget>[
+              pw.Text(
+                item.referenceLabel,
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _textPrimary,
+                ),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                item.description,
+                style: pw.TextStyle(fontSize: 8.5, color: _textSecondary),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Center(
+                child: pw.ConstrainedBox(
+                  constraints: const pw.BoxConstraints(
+                    maxWidth: 460,
+                    maxHeight: 240,
+                  ),
+                  child: pw.Image(item.image, fit: pw.BoxFit.contain),
+                ),
+              ),
+            ],
           ),
         ),
-        pw.SizedBox(height: 8),
-        for (final item in items)
-          pw.Container(
-            margin: const pw.EdgeInsets.only(bottom: 12),
-            padding: const pw.EdgeInsets.all(10),
-            decoration: pw.BoxDecoration(
-              color: PdfColors.white,
-              border: pw.Border.all(color: _borderColor, width: 0.75),
-              borderRadius: pw.BorderRadius.circular(6),
-            ),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: <pw.Widget>[
-                pw.Text(
-                  item.referenceLabel,
-                  style: pw.TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: pw.FontWeight.bold,
-                    color: _textPrimary,
-                  ),
-                ),
-                pw.SizedBox(height: 2),
-                pw.Text(
-                  item.description,
-                  style: pw.TextStyle(fontSize: 8.5, color: _textSecondary),
-                ),
-                pw.SizedBox(height: 8),
-                pw.Center(
-                  child: pw.ConstrainedBox(
-                    constraints: const pw.BoxConstraints(
-                      maxWidth: 460,
-                      maxHeight: 220,
-                    ),
-                    child: pw.Image(item.image, fit: pw.BoxFit.contain),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
+    ];
   }
 
   pw.Widget _buildEmptyBox(String message) {
@@ -679,4 +758,23 @@ class _PdfAttachmentItem {
   final String referenceLabel;
   final String description;
   final pw.MemoryImage image;
+}
+
+/// [pw.TtfFont] wrapper for `Cairo` that maps the legacy Arabic Presentation
+/// Form-B isolated Yeh codepoint (`U+FEF1`, emitted by `package:pdf`'s bidi
+/// shaper for words like `ر.ي` and `شاي`) to `Cairo`'s native isolated Yeh
+/// glyph (`U+064A`), preventing missing/garbled currency symbols in PDFs.
+class _CairoArabicTtfFont extends pw.TtfFont {
+  _CairoArabicTtfFont(super.data);
+
+  @override
+  PdfFont buildFont(PdfDocument pdfDocument) {
+    final pdfFont = super.buildFont(pdfDocument) as PdfTtfFont;
+    final yehGlyph = pdfFont.font.charToGlyphIndexMap[0x064A];
+    if (yehGlyph != null &&
+        !pdfFont.font.charToGlyphIndexMap.containsKey(0xFEF1)) {
+      pdfFont.font.charToGlyphIndexMap[0xFEF1] = yehGlyph;
+    }
+    return pdfFont;
+  }
 }

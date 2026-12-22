@@ -146,9 +146,13 @@ class _InMemoryProductsRepository implements ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final unit = await _unitsRepository.getById(unitId, tx: tx);
+    final parent = parentProductId == null
+        ? null
+        : await getById(parentProductId, tx: tx);
     final product = Product(
       id: _nextId++,
       name: name,
@@ -157,6 +161,8 @@ class _InMemoryProductsRepository implements ProductsRepository {
       unitName: unit?.name,
       sellingPrice: sellingPrice,
       lowStockThreshold: lowStockThreshold,
+      parentProductId: parentProductId,
+      parentProductName: parent?.name,
       isActive: isActive,
       createdAt: createdAt,
       updatedAt: updatedAt,
@@ -175,11 +181,15 @@ class _InMemoryProductsRepository implements ProductsRepository {
     required DateTime updatedAt,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final index = _products.indexWhere((p) => p.id == id);
     if (index == -1) throw const NotFoundFailure();
     final unit = await _unitsRepository.getById(unitId, tx: tx);
+    final parent = parentProductId == null
+        ? null
+        : await getById(parentProductId, tx: tx);
     final updated = _products[index].copyWith(
       name: name,
       productType: productType,
@@ -189,6 +199,9 @@ class _InMemoryProductsRepository implements ProductsRepository {
       clearSellingPrice: sellingPrice == null,
       lowStockThreshold: lowStockThreshold,
       clearLowStockThreshold: lowStockThreshold == null,
+      parentProductId: parentProductId,
+      parentProductName: parent?.name,
+      clearParentProduct: parentProductId == null,
       isActive: isActive,
       updatedAt: updatedAt,
     );
@@ -216,6 +229,10 @@ class _InMemoryProductsRepository implements ProductsRepository {
   @override
   Future<bool> isProductReferenced(int id, {TransactionContext? tx}) async =>
       referencedProductIds.contains(id);
+
+  @override
+  Future<bool> hasVariants(int id, {TransactionContext? tx}) async =>
+      _products.any((p) => p.parentProductId == id);
 
   @override
   Future<bool> hasSaleLines(int id, {TransactionContext? tx}) async =>
@@ -553,5 +570,103 @@ void main() {
         throwsA(isA<NotFoundFailure>()),
       );
     });
+
+    test(
+      'enforces single-level variant invariants on SaveProductUseCase',
+      () async {
+        final piece = await createUnit('حبة');
+        final box = await createUnit('كرتون');
+
+        final chicken = await saveProduct(
+          name: 'دجاج',
+          productType: ProductType.saleable,
+          unitId: piece.id,
+          lowStockThreshold: ScaledQuantity.fromInt(10),
+        );
+        final consumable = await saveProduct(
+          name: 'أكياس',
+          productType: ProductType.consumable,
+          unitId: box.id,
+        );
+
+        // Creating a variant inherits parent unit and drops lowStockThreshold.
+        final medium = await saveProduct(
+          name: 'دجاج وسط',
+          productType: ProductType.saleable,
+          unitId: box.id, // ignored; inherits parent unit
+          sellingPrice: const Money(5000),
+          lowStockThreshold: ScaledQuantity.fromInt(3),
+          parentProductId: chicken.id,
+        );
+        expect(medium.isVariant, isTrue);
+        expect(medium.parentProductId, chicken.id);
+        expect(medium.parentProductName, 'دجاج');
+        expect(medium.unitId, piece.id);
+        expect(medium.lowStockThreshold, isNull);
+
+        // Variant cannot be consumable.
+        await expectLater(
+          saveProduct(
+            name: 'دجاج صغير',
+            productType: ProductType.consumable,
+            unitId: piece.id,
+            parentProductId: chicken.id,
+          ),
+          throwsA(isA<ValidationFailure>()),
+        );
+
+        // Variant cannot point to another variant (one level only).
+        await expectLater(
+          saveProduct(
+            name: 'دجاج وسط خاص',
+            productType: ProductType.saleable,
+            unitId: piece.id,
+            parentProductId: medium.id,
+          ),
+          throwsA(isA<ValidationFailure>()),
+        );
+
+        // Variant cannot point to a consumable parent.
+        await expectLater(
+          saveProduct(
+            name: 'كيس كبير',
+            productType: ProductType.saleable,
+            unitId: box.id,
+            parentProductId: consumable.id,
+          ),
+          throwsA(isA<ValidationFailure>()),
+        );
+
+        // Parent with variants cannot change unit or become consumable or variant.
+        await expectLater(
+          saveProduct(
+            id: chicken.id,
+            name: 'دجاج',
+            productType: ProductType.saleable,
+            unitId: box.id,
+          ),
+          throwsA(isA<ValidationFailure>()),
+        );
+        await expectLater(
+          saveProduct(
+            id: chicken.id,
+            name: 'دجاج',
+            productType: ProductType.consumable,
+            unitId: piece.id,
+          ),
+          throwsA(isA<ValidationFailure>()),
+        );
+        await expectLater(
+          saveProduct(
+            id: chicken.id,
+            name: 'دجاج',
+            productType: ProductType.saleable,
+            unitId: piece.id,
+            parentProductId: consumable.id,
+          ),
+          throwsA(isA<ValidationFailure>()),
+        );
+      },
+    );
   });
 }

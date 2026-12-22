@@ -347,11 +347,25 @@ class _QuickShortcutsGrid extends StatelessWidget {
         onTap: () => context.push('/stock/issue'),
       ),
       _QuickShortcutItem(
+        label: 'تحويل مخزني',
+        icon: LucideIcons.arrowLeftRight,
+        color: AppColors.primary,
+        surfaceColor: AppColors.primarySurface,
+        onTap: () => context.push('/stock/transfer'),
+      ),
+      _QuickShortcutItem(
         label: 'مصروف',
         icon: LucideIcons.arrowUpRight,
         color: AppColors.outgoing,
         surfaceColor: AppColors.errorSurface,
         onTap: () => context.push('/cashbox/expense/new'),
+      ),
+      _QuickShortcutItem(
+        label: 'إيداع بنكي',
+        icon: LucideIcons.landmark,
+        color: AppColors.outgoing,
+        surfaceColor: AppColors.errorSurface,
+        onTap: () => context.push('/cashbox/deposit/new'),
       ),
       _QuickShortcutItem(
         label: 'تقرير اليوم',

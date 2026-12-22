@@ -3,6 +3,7 @@ import 'package:stock_sales_management_system/core/domain/iso_date.dart';
 import 'package:stock_sales_management_system/core/domain/transaction_runner.dart';
 
 import '../entities/daily_financial_report.dart';
+import '../entities/report_product_type_filter.dart';
 import '../repositories/reports_repository.dart';
 
 /// Loads [DailyFinancialReport] for a single local date or `[date]..[toDate]`
@@ -17,6 +18,7 @@ class GetDailyFinancialReportUseCase {
     DateTime? toDate,
     int? warehouseId,
     Set<int> productIds = const <int>{},
+    ReportProductTypeFilter productTypeFilter = ReportProductTypeFilter.all,
     int? statsWarehouseId,
     TransactionContext? tx,
   }) {
@@ -34,6 +36,7 @@ class GetDailyFinancialReportUseCase {
       toLocalDate: toLocal == fromLocal ? null : toLocal,
       warehouseId: warehouseId,
       productIds: productIds,
+      productTypeFilter: productTypeFilter,
       statsWarehouseId: statsWarehouseId,
       tx: tx,
     );

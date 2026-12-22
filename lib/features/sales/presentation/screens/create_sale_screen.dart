@@ -106,9 +106,6 @@ class _CreateSaleScreenState extends ConsumerState<CreateSaleScreen> {
       _lines.clear();
 
       for (final line in details.lines) {
-        origQty[line.productId] =
-            (origQty[line.productId] ?? ScaledQuantity.zero) + line.quantity;
-
         final matchedProduct =
             productsById[line.productId] ??
             Product(
@@ -123,6 +120,10 @@ class _CreateSaleScreenState extends ConsumerState<CreateSaleScreen> {
               createdAt: details.sale.createdAt,
               updatedAt: details.sale.createdAt,
             );
+
+        final stockKey = matchedProduct.stockProductId;
+        origQty[stockKey] =
+            (origQty[stockKey] ?? ScaledQuantity.zero) + line.quantity;
 
         final draft = _SaleLineDraft(
           initialQty: line.quantity.toDisplayString(),
@@ -422,7 +423,8 @@ class _CreateSaleScreenState extends ConsumerState<CreateSaleScreen> {
       if (product == null) continue;
       final qty = ScaledQuantity.tryParseDecimal(line.qtyController.text);
       if (qty == null || !qty.isPositive) continue;
-      map[product.id] = (map[product.id] ?? ScaledQuantity.zero) + qty;
+      final stockKey = product.stockProductId;
+      map[stockKey] = (map[stockKey] ?? ScaledQuantity.zero) + qty;
     }
     return map;
   }
@@ -591,19 +593,19 @@ class _CreateSaleScreenState extends ConsumerState<CreateSaleScreen> {
                               ScaledQuantity? totalRequestedForProduct;
                               if (selected != null &&
                                   summaryByProductId != null) {
+                                final stockKey = selected.stockProductId;
                                 final baseBalance =
-                                    summaryByProductId[selected.id]
+                                    summaryByProductId[stockKey]
                                         ?.currentBalance ??
                                     ScaledQuantity.zero;
                                 final originalForEdit = _isEditMode
-                                    ? (_originalQuantitiesByProduct[selected
-                                              .id] ??
+                                    ? (_originalQuantitiesByProduct[stockKey] ??
                                           ScaledQuantity.zero)
                                     : ScaledQuantity.zero;
                                 effectiveAvailable =
                                     baseBalance + originalForEdit;
                                 totalRequestedForProduct =
-                                    requestedByProduct[selected.id];
+                                    requestedByProduct[stockKey];
                               }
 
                               return _SaleLineCard(
@@ -840,6 +842,9 @@ class _SaleLineCard extends StatelessWidget {
               lineIndex: index,
               warehouseName: warehouseName,
               unitName: unitName ?? '',
+              parentProductName: draft.selectedProduct!.isVariant
+                  ? (draft.selectedProduct!.parentProductName ?? 'المنتج الأب')
+                  : null,
               availableStock: availableStock!,
               totalRequested: totalRequestedForProduct ?? ScaledQuantity.zero,
             ),
@@ -923,6 +928,7 @@ class _LineStockAvailabilityBanner extends StatelessWidget {
     required this.unitName,
     required this.availableStock,
     required this.totalRequested,
+    this.parentProductName,
   });
 
   final int lineIndex;
@@ -930,6 +936,7 @@ class _LineStockAvailabilityBanner extends StatelessWidget {
   final String unitName;
   final ScaledQuantity availableStock;
   final ScaledQuantity totalRequested;
+  final String? parentProductName;
 
   @override
   Widget build(BuildContext context) {
@@ -964,7 +971,7 @@ class _LineStockAvailabilityBanner extends StatelessWidget {
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
-              'المتوفر في $warehouseName: ${availableStock.toDisplayString()}$unitSuffix'
+              'المتوفر${parentProductName != null ? ' من $parentProductName' : ''} في $warehouseName: ${availableStock.toDisplayString()}$unitSuffix'
               '${totalRequested.isPositive ? ' • المتبقي بعد البيع: ${remaining.toDisplayString()}$unitSuffix' : ''}',
               style: AppTypography.asTabular(AppTypography.bodySmall)
                   .copyWith(color: textColor, fontWeight: FontWeight.w600),

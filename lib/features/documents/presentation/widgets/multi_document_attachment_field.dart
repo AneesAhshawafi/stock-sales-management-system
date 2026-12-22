@@ -101,12 +101,45 @@ class _MultiDocumentAttachmentFieldState
   _sessionEditStateByTempPath =
       <String, ({Uint8List sourceBytes, DocumentEditParams editParams})>{};
   final Set<String> _loadingPaths = <String>{};
+  bool _isBusy = false;
   String? _localError;
 
   @override
   void initState() {
     super.initState();
     _syncBytesForAllPaths();
+  }
+
+  Future<void> _openScannerForPicked(
+    PickedDocumentMedia picked,
+    DocumentType docType,
+  ) async {
+    final result = await DocumentScannerEditorScreen.open(
+      context,
+      initialBytes: picked.bytes,
+      documentType: docType,
+      originalFileName: picked.originalFileName,
+      initialParams: DocumentEditParams.identity,
+      mediaPicker: widget.mediaPicker,
+      processUseCase: widget.processUseCase,
+      stageUseCase: widget.stageUseCase,
+    );
+    if (!mounted || result == null) return;
+
+    setState(() {
+      _bytesByPath[result.draft.tempFilePath] = result.processedBytes;
+      _sessionEditStateByTempPath[result.draft.tempFilePath] = (
+        sourceBytes: result.sourceBytes,
+        editParams: result.editParams,
+      );
+      _localError = null;
+    });
+    widget.onDraftsChanged?.call(
+      List<PendingDocumentDraft>.unmodifiable(<PendingDocumentDraft>[
+        ...widget.drafts,
+        result.draft,
+      ]),
+    );
   }
 
   @override
@@ -182,29 +215,75 @@ class _MultiDocumentAttachmentFieldState
   }
 
   Future<void> _pickAndAdd(DocumentMediaSource source) async {
-    if (!widget.enabled || widget.isReadOnly) return;
-    setState(() => _localError = null);
+    if (!widget.enabled || widget.isReadOnly || _isBusy) return;
+    final docType = widget.documentType;
+    if (docType == null) return;
+
+    setState(() {
+      _isBusy = true;
+      _localError = null;
+    });
     try {
       final picker = _resolveMediaPicker();
-      final picked = await picker.pickDocument(source);
+      final picked = await picker.pickDocument(source, context: context);
       if (!mounted || picked == null) return;
 
-      final docType = widget.documentType;
-      if (docType == null) return;
+      await _openScannerForPicked(picked, docType);
+    } on AppFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _localError = failure.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _localError = AppErrorMessages.documentStorageFailed);
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
+  }
+
+  Future<void> _editDraftAt(int index) async {
+    if (!widget.enabled || widget.isReadOnly || _isBusy) return;
+    if (index < 0 || index >= widget.drafts.length) return;
+    final draft = widget.drafts[index];
+    final docType = widget.documentType;
+    if (docType == null) return;
+
+    setState(() => _isBusy = true);
+    try {
+      final session = _sessionEditStateByTempPath[draft.tempFilePath];
+      var bytesToEdit =
+          session?.sourceBytes ?? _bytesByPath[draft.tempFilePath];
+      if (bytesToEdit == null) {
+        final readBytes = await _resolveReadBytesUseCase();
+        bytesToEdit = await readBytes(draft.tempFilePath);
+      }
+      if (!mounted) return;
+      if (bytesToEdit == null || bytesToEdit.isEmpty) {
+        setState(() => _localError = AppErrorMessages.documentStorageFailed);
+        return;
+      }
 
       final result = await DocumentScannerEditorScreen.open(
         context,
-        initialBytes: picked.bytes,
+        initialBytes: bytesToEdit,
         documentType: docType,
-        originalFileName: picked.originalFileName,
-        initialParams: DocumentEditParams.identity,
+        originalFileName: draft.originalFileName,
+        initialParams: session?.editParams ?? DocumentEditParams.identity,
         mediaPicker: widget.mediaPicker,
         processUseCase: widget.processUseCase,
         stageUseCase: widget.stageUseCase,
       );
       if (!mounted || result == null) return;
 
+      if (result.draft.tempFilePath != draft.tempFilePath) {
+        await _discardSilently(draft.tempFilePath);
+      }
+      if (!mounted) return;
+
       setState(() {
+        _bytesByPath.remove(draft.tempFilePath);
+        _sessionEditStateByTempPath.remove(draft.tempFilePath);
         _bytesByPath[result.draft.tempFilePath] = result.processedBytes;
         _sessionEditStateByTempPath[result.draft.tempFilePath] = (
           sourceBytes: result.sourceBytes,
@@ -212,91 +291,42 @@ class _MultiDocumentAttachmentFieldState
         );
         _localError = null;
       });
+      final updated = List<PendingDocumentDraft>.of(widget.drafts);
+      updated[index] = result.draft;
       widget.onDraftsChanged?.call(
-        List<PendingDocumentDraft>.unmodifiable(<PendingDocumentDraft>[
-          ...widget.drafts,
-          result.draft,
-        ]),
+        List<PendingDocumentDraft>.unmodifiable(updated),
       );
-    } on AppFailure catch (failure) {
-      if (!mounted) return;
-      setState(() => _localError = failure.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _localError = AppErrorMessages.documentStorageFailed);
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
     }
-  }
-
-  Future<void> _editDraftAt(int index) async {
-    if (!widget.enabled || widget.isReadOnly) return;
-    if (index < 0 || index >= widget.drafts.length) return;
-    final draft = widget.drafts[index];
-    final docType = widget.documentType;
-    if (docType == null) return;
-
-    final session = _sessionEditStateByTempPath[draft.tempFilePath];
-    var bytesToEdit = session?.sourceBytes ?? _bytesByPath[draft.tempFilePath];
-    if (bytesToEdit == null) {
-      final readBytes = await _resolveReadBytesUseCase();
-      bytesToEdit = await readBytes(draft.tempFilePath);
-    }
-    if (!mounted) return;
-    if (bytesToEdit == null || bytesToEdit.isEmpty) {
-      setState(() => _localError = AppErrorMessages.documentStorageFailed);
-      return;
-    }
-
-    final result = await DocumentScannerEditorScreen.open(
-      context,
-      initialBytes: bytesToEdit,
-      documentType: docType,
-      originalFileName: draft.originalFileName,
-      initialParams: session?.editParams ?? DocumentEditParams.identity,
-      mediaPicker: widget.mediaPicker,
-      processUseCase: widget.processUseCase,
-      stageUseCase: widget.stageUseCase,
-    );
-    if (!mounted || result == null) return;
-
-    if (result.draft.tempFilePath != draft.tempFilePath) {
-      await _discardSilently(draft.tempFilePath);
-    }
-    if (!mounted) return;
-
-    setState(() {
-      _bytesByPath.remove(draft.tempFilePath);
-      _sessionEditStateByTempPath.remove(draft.tempFilePath);
-      _bytesByPath[result.draft.tempFilePath] = result.processedBytes;
-      _sessionEditStateByTempPath[result.draft.tempFilePath] = (
-        sourceBytes: result.sourceBytes,
-        editParams: result.editParams,
-      );
-      _localError = null;
-    });
-    final updated = List<PendingDocumentDraft>.of(widget.drafts);
-    updated[index] = result.draft;
-    widget.onDraftsChanged?.call(
-      List<PendingDocumentDraft>.unmodifiable(updated),
-    );
   }
 
   Future<void> _removeDraftAt(int index) async {
-    if (!widget.enabled || widget.isReadOnly) return;
+    if (!widget.enabled || widget.isReadOnly || _isBusy) return;
     if (index < 0 || index >= widget.drafts.length) return;
-    final draft = widget.drafts[index];
-    await _discardSilently(draft.tempFilePath);
-    if (!mounted) return;
+    setState(() => _isBusy = true);
+    try {
+      final draft = widget.drafts[index];
+      await _discardSilently(draft.tempFilePath);
+      if (!mounted) return;
 
-    setState(() {
-      _bytesByPath.remove(draft.tempFilePath);
-      _sessionEditStateByTempPath.remove(draft.tempFilePath);
-      _localError = null;
-    });
-    final updated = List<PendingDocumentDraft>.of(widget.drafts)
-      ..removeAt(index);
-    widget.onDraftsChanged?.call(
-      List<PendingDocumentDraft>.unmodifiable(updated),
-    );
+      setState(() {
+        _bytesByPath.remove(draft.tempFilePath);
+        _sessionEditStateByTempPath.remove(draft.tempFilePath);
+        _localError = null;
+      });
+      final updated = List<PendingDocumentDraft>.of(widget.drafts)
+        ..removeAt(index);
+      widget.onDraftsChanged?.call(
+        List<PendingDocumentDraft>.unmodifiable(updated),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
   }
 
   Future<void> _discardSilently(String tempFilePath) async {
@@ -496,6 +526,7 @@ class _MultiDocumentAttachmentFieldState
   }
 
   Widget _buildAddButtons({required bool hasExisting}) {
+    final canInteract = widget.enabled && !_isBusy;
     return Row(
       children: [
         Expanded(
@@ -503,7 +534,8 @@ class _MultiDocumentAttachmentFieldState
             label: hasExisting ? 'إضافة بالكاميرا' : 'تصوير مستند',
             icon: LucideIcons.camera,
             isFullWidth: true,
-            onPressed: widget.enabled
+            isLoading: _isBusy,
+            onPressed: canInteract
                 ? () => _pickAndAdd(DocumentMediaSource.camera)
                 : null,
           ),
@@ -514,7 +546,7 @@ class _MultiDocumentAttachmentFieldState
             label: hasExisting ? 'إضافة من المعرض' : 'من المعرض',
             icon: LucideIcons.image,
             isFullWidth: true,
-            onPressed: widget.enabled
+            onPressed: canInteract
                 ? () => _pickAndAdd(DocumentMediaSource.gallery)
                 : null,
           ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import 'package:stock_sales_management_system/features/documents/domain/usecases
 import 'package:stock_sales_management_system/features/documents/domain/usecases/read_document_bytes_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/domain/usecases/stage_temporary_document_usecase.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/screens/document_scanner_editor_screen.dart';
+import 'package:stock_sales_management_system/features/documents/presentation/screens/in_app_camera_capture_screen.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/services/document_media_picker.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_attachment_field.dart';
 import 'package:stock_sales_management_system/features/documents/presentation/widgets/document_crop_overlay.dart';
@@ -103,7 +105,10 @@ class _FakeMediaPicker implements DocumentMediaPicker {
   final List<DocumentMediaSource> calls = <DocumentMediaSource>[];
 
   @override
-  Future<PickedDocumentMedia?> pickDocument(DocumentMediaSource source) async {
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  }) async {
     calls.add(source);
     return responses[source];
   }
@@ -642,5 +647,91 @@ void main() {
         expect(find.text('1 صورة'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'InAppCameraCaptureScreen displays clear Arabic error and retry/close actions when no camera is available',
+      (tester) async {
+        var attempts = 0;
+        await tester.pumpWidget(
+          _wrapRtlApp(
+            InAppCameraCaptureScreen(
+              camerasLoader: () async {
+                attempts++;
+                return const [];
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(attempts, 1);
+        expect(
+          find.text('لا توجد كاميرا متاحة على هذا الجهاز.'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('إعادة المحاولة'));
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+      },
+    );
+
+    testWidgets(
+      'MultiDocumentAttachmentField ignores concurrent camera taps while a capture is already in progress',
+      (tester) async {
+        final completer = Completer<PickedDocumentMedia?>();
+        final slowPicker = _PendingMediaPicker(completer.future);
+        final storage = _InMemoryDocumentStorage();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              documentStorageProvider.overrideWith((ref) async => storage),
+              documentImageProcessorProvider.overrideWithValue(
+                const OfflineDocumentImageProcessor(useIsolate: false),
+              ),
+              documentMediaPickerProvider.overrideWithValue(slowPicker),
+            ],
+            child: _wrapRtlApp(
+              Scaffold(
+                body: MultiDocumentAttachmentField(
+                  documentType: DocumentType.issuePermit,
+                  drafts: const <PendingDocumentDraft>[],
+                  onDraftsChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap twice before first capture completes -> picker called only once.
+        await tester.tap(find.text('تصوير مستند'));
+        await tester.pump();
+        await tester.tap(find.text('تصوير مستند'), warnIfMissed: false);
+        await tester.pump();
+
+        expect(slowPicker.callCount, 1);
+
+        completer.complete(null);
+        await tester.pumpAndSettle();
+      },
+    );
   });
+}
+
+class _PendingMediaPicker implements DocumentMediaPicker {
+  _PendingMediaPicker(this._future);
+
+  final Future<PickedDocumentMedia?> _future;
+  int callCount = 0;
+
+  @override
+  Future<PickedDocumentMedia?> pickDocument(
+    DocumentMediaSource source, {
+    BuildContext? context,
+  }) {
+    callCount++;
+    return _future;
+  }
 }

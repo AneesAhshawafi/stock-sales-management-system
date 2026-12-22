@@ -20,9 +20,12 @@ class ProductsDao {
       p.low_stock_threshold,
       p.is_active,
       p.created_at,
-      p.updated_at
+      p.updated_at,
+      p.parent_product_id,
+      parent.name AS parent_product_name
     FROM ${DbTables.products} p
     INNER JOIN ${DbTables.units} u ON u.id = p.unit_id
+    LEFT JOIN ${DbTables.products} parent ON parent.id = p.parent_product_id
   ''';
 
   Future<List<Map<String, Object?>>> queryProducts({
@@ -90,6 +93,7 @@ class ProductsDao {
     required bool isActive,
     required String createdAtIso,
     required String updatedAtIso,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -102,6 +106,7 @@ class ProductsDao {
       'is_active': isActive ? 1 : 0,
       'created_at': createdAtIso,
       'updated_at': updatedAtIso,
+      'parent_product_id': parentProductId,
     });
   }
 
@@ -114,6 +119,7 @@ class ProductsDao {
     required int? lowStockThresholdScaled,
     required bool isActive,
     required String updatedAtIso,
+    int? parentProductId,
     TransactionContext? tx,
   }) async {
     final executor = await _appDatabase.executorFor(tx);
@@ -127,6 +133,7 @@ class ProductsDao {
         'low_stock_threshold': lowStockThresholdScaled,
         'is_active': isActive ? 1 : 0,
         'updated_at': updatedAtIso,
+        'parent_product_id': parentProductId,
       },
       where: 'id = ?',
       whereArgs: <Object?>[id],
@@ -164,6 +171,16 @@ class ProductsDao {
       LIMIT 1
       ''',
       <Object?>[id, id],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> hasVariants(int id, {TransactionContext? tx}) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.rawQuery(
+      'SELECT 1 AS has_variants FROM ${DbTables.products} '
+      'WHERE parent_product_id = ? LIMIT 1',
+      <Object?>[id],
     );
     return rows.isNotEmpty;
   }

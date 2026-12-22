@@ -36,6 +36,7 @@ class SaveProductUseCase {
     required int? unitId,
     Money? sellingPrice,
     ScaledQuantity? lowStockThreshold,
+    int? parentProductId,
     bool isActive = true,
     TransactionContext? tx,
   }) async {
@@ -44,7 +45,7 @@ class SaveProductUseCase {
       throw const EmptyProductNameFailure();
     }
 
-    if (unitId == null || unitId <= 0) {
+    if (parentProductId == null && (unitId == null || unitId <= 0)) {
       throw const UnitRequiredFailure();
     }
 
@@ -70,12 +71,76 @@ class SaveProductUseCase {
       }
     }
 
-    final unit = await _unitsRepository.getById(unitId, tx: tx);
+    // Variant rules (one level only): a variant is saleable, shares the unit
+    // of its parent, and owns no stock of its own.
+    Product? parent;
+    if (parentProductId != null) {
+      if (productType != ProductType.saleable) {
+        throw const ValidationFailure(
+          message: 'الصنف الفرعي يجب أن يكون بضاعة قابلة للبيع.',
+          code: 'variant_must_be_saleable',
+        );
+      }
+      if (existing != null && existing.id == parentProductId) {
+        throw const ValidationFailure(
+          message: 'لا يمكن ربط المنتج بنفسه.',
+          code: 'variant_parent_self',
+        );
+      }
+      parent = await _productsRepository.getById(parentProductId, tx: tx);
+      if (parent == null) {
+        throw const NotFoundFailure(message: 'المنتج الأب غير موجود.');
+      }
+      if (parent.isVariant || parent.productType != ProductType.saleable) {
+        throw const ValidationFailure(
+          message: 'المنتج الأب يجب أن يكون منتجاً عاماً قابلاً للبيع وليس صنفاً فرعياً.',
+          code: 'invalid_variant_parent',
+        );
+      }
+      if (!parent.isActive && existing?.parentProductId != parentProductId) {
+        throw const InactiveEntityFailure();
+      }
+      if (existing != null) {
+        if (await _productsRepository.hasVariants(existing.id, tx: tx)) {
+          throw const ValidationFailure(
+            message: 'لا يمكن تحويل منتج لديه أصناف فرعية إلى صنف فرعي.',
+            code: 'product_with_variants_cannot_be_variant',
+          );
+        }
+        if (existing.parentProductId != parentProductId &&
+            await _productsRepository.isProductReferenced(
+              existing.id,
+              tx: tx,
+            )) {
+          throw const ValidationFailure(
+            message: 'لا يمكن تحويل منتج له حركات سابقة إلى صنف فرعي.',
+            code: 'referenced_product_cannot_be_variant',
+          );
+        }
+      }
+    } else if (existing != null &&
+        await _productsRepository.hasVariants(existing.id, tx: tx)) {
+      if (productType == ProductType.consumable) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تحويل منتج لديه أصناف فرعية إلى مستلزم استهلاكي.',
+          code: 'product_with_variants_cannot_be_consumable',
+        );
+      }
+      if (unitId != existing.unitId) {
+        throw const ValidationFailure(
+          message: 'لا يمكن تغيير وحدة منتج لديه أصناف فرعية.',
+          code: 'cannot_change_unit_with_variants',
+        );
+      }
+    }
+
+    final resolvedUnitId = parent?.unitId ?? unitId!;
+    final unit = await _unitsRepository.getById(resolvedUnitId, tx: tx);
     if (unit == null) {
       throw const NotFoundFailure(message: 'وحدة القياس المحددة غير موجودة.');
     }
 
-    if (!unit.isActive && existing?.unitId != unitId) {
+    if (!unit.isActive && existing?.unitId != resolvedUnitId) {
       throw const InactiveEntityFailure();
     }
 
@@ -99,20 +164,24 @@ class SaveProductUseCase {
       effectiveSellingPrice = sellingPrice;
     }
 
-    if (lowStockThreshold != null && lowStockThreshold.isNegative) {
+    if (parent == null &&
+        lowStockThreshold != null &&
+        lowStockThreshold.isNegative) {
       throw const InvalidQuantityFailure(
         message: AppErrorMessages.quantityMustBeNonNegative,
       );
     }
+    final effectiveThreshold = parent == null ? lowStockThreshold : null;
 
     final now = _clock.now();
     if (existing == null) {
       return _productsRepository.create(
         name: cleanedName,
         productType: productType,
-        unitId: unitId,
+        unitId: resolvedUnitId,
         sellingPrice: effectiveSellingPrice,
-        lowStockThreshold: lowStockThreshold,
+        lowStockThreshold: effectiveThreshold,
+        parentProductId: parentProductId,
         isActive: isActive,
         createdAt: now,
         updatedAt: now,
@@ -124,9 +193,10 @@ class SaveProductUseCase {
       id: existing.id,
       name: cleanedName,
       productType: productType,
-      unitId: unitId,
+      unitId: resolvedUnitId,
       sellingPrice: effectiveSellingPrice,
-      lowStockThreshold: lowStockThreshold,
+      lowStockThreshold: effectiveThreshold,
+      parentProductId: parentProductId,
       isActive: isActive,
       updatedAt: now,
       tx: tx,

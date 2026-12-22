@@ -32,6 +32,9 @@ class InventoryDao {
       whereClauses.add('p.is_active = 1');
     }
 
+    // Variants own no stock: their sales deduct from the parent product.
+    whereClauses.add('p.parent_product_id IS NULL');
+
     final trimmedQuery = searchQuery?.trim() ?? '';
     if (trimmedQuery.isNotEmpty) {
       whereClauses.add("p.name LIKE ? ESCAPE '\\'");
@@ -110,6 +113,21 @@ class InventoryDao {
         p.is_active
       ORDER BY p.is_active DESC, p.name COLLATE NOCASE ASC, p.id ASC
       ''', args);
+  }
+
+  /// Returns `parent_product_id` for [productId] (or `null` when it is a
+  /// general/standalone product or does not exist).
+  Future<int?> queryParentProductId(
+    int productId, {
+    TransactionContext? tx,
+  }) async {
+    final executor = await _appDatabase.executorFor(tx);
+    final rows = await executor.rawQuery(
+      'SELECT parent_product_id FROM ${DbTables.products} WHERE id = ? LIMIT 1',
+      <Object?>[productId],
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['parent_product_id'] as int?;
   }
 
   /// Queries a single product row with its unit name for validation & display.

@@ -13,6 +13,7 @@ import 'package:stock_sales_management_system/features/cashbox/domain/entities/c
 import 'package:stock_sales_management_system/features/cashbox/domain/entities/cash_transaction_type.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/movement_direction.dart';
 import 'package:stock_sales_management_system/features/inventory/domain/entities/stock_movement_type.dart';
+import 'package:stock_sales_management_system/features/reports/domain/entities/report_product_type_filter.dart';
 
 class _TestRootDirectoryProvider implements AppRootDirectoryProvider {
   const _TestRootDirectoryProvider(this.directory);
@@ -164,22 +165,23 @@ void main() {
     expect(report.closingBalance, const Money(20000));
     expect(report.entries.length, 2);
 
-    final first = report.entries[0];
-    expect(first.transactionType, CashTransactionType.sale);
-    expect(first.direction, CashDirection.inDirection);
-    expect(first.balanceBefore, const Money(17000));
-    expect(first.balanceAfter, const Money(27000));
-    expect(first.invoiceNumber, 'INV-20261204-0001');
-    expect(first.saleLines.length, 1);
-    expect(first.saleLines.single.productName, 'أرز بسمتي');
-    expect(first.saleLines.single.quantity, ScaledQuantity.fromInt(2));
+    // Entries are returned newest-first while preserving chronological balances.
+    final newest = report.entries[0];
+    expect(newest.transactionType, CashTransactionType.bankDeposit);
+    expect(newest.direction, CashDirection.outDirection);
+    expect(newest.balanceBefore, const Money(27000));
+    expect(newest.balanceAfter, const Money(20000));
+    expect(newest.attachmentRelativePath, 'documents/2026/12/deposit_slip.jpg');
 
-    final second = report.entries[1];
-    expect(second.transactionType, CashTransactionType.bankDeposit);
-    expect(second.direction, CashDirection.outDirection);
-    expect(second.balanceBefore, const Money(27000));
-    expect(second.balanceAfter, const Money(20000));
-    expect(second.attachmentRelativePath, 'documents/2026/12/deposit_slip.jpg');
+    final older = report.entries[1];
+    expect(older.transactionType, CashTransactionType.sale);
+    expect(older.direction, CashDirection.inDirection);
+    expect(older.balanceBefore, const Money(17000));
+    expect(older.balanceAfter, const Money(27000));
+    expect(older.invoiceNumber, 'INV-20261204-0001');
+    expect(older.saleLines.length, 1);
+    expect(older.saleLines.single.productName, 'أرز بسمتي');
+    expect(older.saleLines.single.quantity, ScaledQuantity.fromInt(2));
   });
 
   test('DailyInventoryReport groups sale quantities per (productId, createdBy) while keeping receipts/issues unmerged', () async {
@@ -325,17 +327,21 @@ void main() {
     );
     final report = await useCase(DateTime(2026, 12, 4));
 
-    // 2 unmerged receipts + 2 aggregated sale rows (أحمد & فاطمة) = 4 rows.
+    // 2 unmerged receipts + 2 aggregated sale rows (أحمد & فاطمة) = 4 rows,
+    // ordered newest-first.
     expect(report.entries.length, 4);
+    expect(report.entries[0].operatorName, 'فاطمة');
+    expect(report.entries[1].operatorName, 'أحمد');
+    expect(report.entries[1].movementType, StockMovementType.sale);
 
     final receipts = report.entries
         .where((e) => e.movementType == StockMovementType.receipt)
         .toList();
     expect(receipts.length, 2);
     expect(receipts[0].direction, MovementDirection.inDirection);
-    expect(receipts[0].quantity, ScaledQuantity.fromInt(10));
-    expect(receipts[0].attachmentRelativePath, 'documents/2026/12/r1.jpg');
-    expect(receipts[1].quantity, ScaledQuantity.fromInt(5));
+    expect(receipts[0].quantity, ScaledQuantity.fromInt(5));
+    expect(receipts[1].quantity, ScaledQuantity.fromInt(10));
+    expect(receipts[1].attachmentRelativePath, 'documents/2026/12/r1.jpg');
 
     final sales = report.entries
         .where((e) => e.movementType == StockMovementType.sale)
@@ -381,6 +387,26 @@ void main() {
       'created_at': '2026-12-01T08:00:00.000',
       'updated_at': '2026-12-01T08:00:00.000',
     });
+    // Unsold active main product in Branch to verify "الكل" includes all products.
+    final oilId = await db.insert(DbTables.products, <String, Object?>{
+      'name': 'زيت طبخ',
+      'product_type': 'saleable',
+      'unit_id': unitId,
+      'selling_price_minor': 4000,
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+      'updated_at': '2026-12-01T08:00:00.000',
+    });
+    // Consumable main product in Branch to verify all/saleable/consumable filters.
+    final bagsId = await db.insert(DbTables.products, <String, Object?>{
+      'name': 'أكياس تغليف',
+      'product_type': 'consumable',
+      'unit_id': unitId,
+      'selling_price_minor': null,
+      'is_active': 1,
+      'created_at': '2026-12-01T08:00:00.000',
+      'updated_at': '2026-12-01T08:00:00.000',
+    });
 
     final branchId = await db.insert(DbTables.warehouses, <String, Object?>{
       'name': 'فرع عدن',
@@ -404,6 +430,41 @@ void main() {
       'movement_id': mOpen,
       'product_id': sugarId,
       'quantity': 20000,
+    });
+    final mBranchOilOpen = await db.insert(
+      DbTables.stockMovements,
+      <String, Object?>{
+        'movement_type': 'opening',
+        'direction': 'in',
+        'warehouse_id': branchId,
+        'occurred_at': '2026-12-02T08:30:00.000',
+        'created_by': 1,
+        'status': 'posted',
+        'created_at': '2026-12-02T08:30:00.000',
+      },
+    );
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': mBranchOilOpen,
+      'product_id': oilId,
+      'quantity': 15000,
+    });
+    final mBranchBagsReceipt = await db.insert(
+      DbTables.stockMovements,
+      <String, Object?>{
+        'movement_type': 'receipt',
+        'direction': 'in',
+        'warehouse_id': branchId,
+        'occurred_at': '2026-12-04T08:45:00.000',
+        'description': 'توريد أكياس',
+        'created_by': 1,
+        'status': 'posted',
+        'created_at': '2026-12-04T08:45:00.000',
+      },
+    );
+    await db.insert(DbTables.stockMovementLines, <String, Object?>{
+      'movement_id': mBranchBagsReceipt,
+      'product_id': bagsId,
+      'quantity': 30000,
     });
 
     // Transfer from Warehouse 1 -> Branch (Dec 4): 8 sugar.
@@ -548,7 +609,51 @@ void main() {
     expect(finRange.openingDayBalance, const Money(1000));
     expect(finRange.closingBalance, const Money(8500));
     expect(finRange.entries.length, 2);
-    expect(finRange.entries.first.description, 'سكر (2 كيس)، شاي (1 كيس)');
+    // Newest-first: Dec 5 expense first, Dec 4 sale second.
+    expect(finRange.entries.first.transactionType, CashTransactionType.expense);
+    expect(
+      finRange.entries[1].description,
+      'سكر (2 كيس بسعر 3,000 ر.ي)، شاي (1 كيس بسعر 2,000 ر.ي)',
+    );
+
+    // Unfiltered ("الكل") financial report returns ending balances for ALL
+    // active main products in Branch (both saleable AND consumable).
+    expect(
+      finRange.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{sugarId, teaId, oilId, bagsId},
+    );
+    final oilEndStats = finRange.endingProductBalances.firstWhere(
+      (b) => b.productId == oilId,
+    );
+    expect(oilEndStats.remainingBalance, ScaledQuantity.fromInt(15));
+    final bagsEndStats = finRange.endingProductBalances.firstWhere(
+      (b) => b.productId == bagsId,
+    );
+    expect(bagsEndStats.remainingBalance, ScaledQuantity.fromInt(30));
+
+    // Saleable-only financial report excludes consumables from ending balances.
+    final finSaleableOnly = await getFinancial(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      productTypeFilter: ReportProductTypeFilter.saleableOnly,
+      statsWarehouseId: branchId,
+    );
+    expect(
+      finSaleableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{sugarId, teaId, oilId},
+    );
+
+    // Consumable-only financial report shows only consumables in ending balances.
+    final finConsumableOnly = await getFinancial(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      productTypeFilter: ReportProductTypeFilter.consumableOnly,
+      statsWarehouseId: branchId,
+    );
+    expect(
+      finConsumableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{bagsId},
+    );
 
     final sugarEndStats = finRange.endingProductBalances.firstWhere(
       (b) => b.productId == sugarId,
@@ -565,7 +670,10 @@ void main() {
     );
     expect(finSugarOnly.entries.length, 1);
     expect(finSugarOnly.entries.single.amount, const Money(6000));
-    expect(finSugarOnly.entries.single.description, 'سكر (2 كيس)');
+    expect(
+      finSugarOnly.entries.single.description,
+      'سكر (2 كيس بسعر 3,000 ر.ي)',
+    );
     expect(finSugarOnly.endingProductBalances.length, 1);
     expect(finSugarOnly.endingProductBalances.single.productId, sugarId);
 
@@ -592,5 +700,43 @@ void main() {
       invBranch.endingProductBalances.single.remainingBalance,
       ScaledQuantity.fromInt(6),
     );
+
+    // 4) Inventory report productTypeFilter (all / saleableOnly / consumableOnly):
+    final invAll = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+    );
+    expect(invAll.endingProductBalances.map((b) => b.productId).toSet(), <int>{
+      sugarId,
+      teaId,
+      oilId,
+      bagsId,
+    });
+
+    final invSaleableOnly = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+      productTypeFilter: ReportProductTypeFilter.saleableOnly,
+    );
+    expect(
+      invSaleableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{sugarId, teaId, oilId},
+    );
+    expect(invSaleableOnly.entries.any((e) => e.productId == bagsId), isFalse);
+
+    final invConsumableOnly = await getInventory(
+      DateTime(2026, 12, 4),
+      toDate: DateTime(2026, 12, 5),
+      warehouseId: branchId,
+      productTypeFilter: ReportProductTypeFilter.consumableOnly,
+    );
+    expect(
+      invConsumableOnly.endingProductBalances.map((b) => b.productId).toSet(),
+      <int>{bagsId},
+    );
+    expect(invConsumableOnly.entries, hasLength(1));
+    expect(invConsumableOnly.entries.single.productId, bagsId);
   });
 }
